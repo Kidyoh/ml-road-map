@@ -5,11 +5,298 @@ order_index: 4
 title: "A regression harness"
 slug: a-regression-harness
 prereqs: ["ai-2.2"]
-status: planned
+status: "published"
 goal: "Run the whole eval set from one command, in CI, with a pass threshold - so a prompt or model change that makes things worse fails a build instead of reaching a user."
-notes: "Proposed session: Wire the golden set and graders into a test runner with caching and a threshold, then break the prompt on purpose and watch it go red. Proposed checkpoint: The score before and after the deliberate break, the threshold, and the wall-clock time and cost of one full run."
+resources:
+  primary:
+    name: "promptfoo documentation - Intro"
+    url: "https://www.promptfoo.dev/docs/intro/"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "pytest documentation"
+    url: "https://docs.pytest.org/en/stable/"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "Write the comparison half of a harness against eval-runs.jsonl, where two prompt versions were run over the same 80 items and every count has one right answer. Then wire your own golden set and graders into one command with a response cache, a results file, per-slice thresholds and an exit code, break your prompt on purpose and watch the command fail."
+  dataset: "/datasets/ai/eval-runs.jsonl"
+  difficulty: "medium"
+checklist:
+  - "On eval-runs.jsonl my compare script reports 80 items, v1 passing 59 (0.7375) and v2 passing 65 (0.8125)"
+  - "It reports 20 items whose result changed: 13 fixed by v2 and 7 regressions, namely G-06, G-11, G-17, G-55, G-57, G-58 and G-75"
+  - "By slice it reports hard 10 of 20 for v1 and 17 of 20 for v2, and normal 49 of 60 for v1 and 48 of 60 for v2"
+  - "A gate of overall pass rate at least 0.80 fails v1 and passes v2, and a second gate of zero regressions on the normal slice fails v2 with 5 items listed"
+  - "I computed that a fair coin gives 13 or more heads in 20 flips with probability 0.132, and wrote one sentence on what that says about calling v2 better overall"
+  - "My harness runs golden.jsonl from one command, prints overall and per-slice pass rates, writes one result line per item, and exits 0 or 1 according to thresholds stored in a file in the repo"
+  - "I ran the unchanged prompt 3 times with the cache off and recorded the three scores and the number of items whose result differed between runs"
+  - "A second run with nothing changed made 0 model calls according to my call log, and I recorded the wall-clock time of the cold run and of the cached run"
+  - "I recorded the token cost of one cold run from the call log, and the cost of the same run priced on qh-small and qh-large from prices.json"
+  - "I broke the prompt on purpose, recorded the score before and after, and the command exited 1 naming the items that regressed"
+questions:
+  - prompt: "v2 scores 0.8125 against v1's 0.7375 on the same 80 items. Lay out the evidence for and against shipping v2, using the changed items and the slices."
+    answer_key: >-
+      For: six more items pass, 65 against 59, and the gain is where it was
+      aimed. On the hard slice v2 passes 17 of 20 where v1 passed 10. Against: the
+      net of plus 6 hides 20 changes. v2 fixed 13 items and broke 7 that used to
+      pass. On the normal slice, which is most of real traffic, it went from 49
+      to 48 of 60: it fixed 4 and broke 5. So the headline improvement is a
+      trade, hard tickets for ordinary ones. How strong is the overall evidence?
+      Ignore the 60 items that did not change, since they say nothing about the
+      difference. Of the 20 that did, 13 went v2's way. If the two prompts were
+      equally good and flips were coin tosses, 13 or more out of 20 would happen
+      about 13% of the time, so the overall gain is suggestive, not established.
+      Inside the hard slice it is 9 fixed against 2 broken, which chance produces
+      about 3% of the time; that part is real. My decision: do not ship v2 as it
+      is. Read the 5 normal-slice regressions, two of which are invalid JSON and
+      two a missed refund amount, find what in the v2 text caused them, and make
+      a v3 that keeps the hard-slice gain. If that cannot be done, shipping
+      becomes a product decision about which tickets matter more, made with the
+      per-slice numbers on the table.
+  - prompt: "Explain how your cache key is built and what goes wrong if any one component is left out of it."
+    answer_key: >-
+      The key is a hash of everything that determines the response: the model
+      identifier, the full rendered prompt including system text and few-shot
+      examples, the item's input, and the sampling parameters such as
+      temperature and max tokens. I serialise those to canonical JSON and take a
+      SHA-256. The stored value is the raw response plus token counts. Leave out
+      the prompt text and an edited prompt is served the old prompt's answers:
+      the score does not move, I conclude the edit did nothing, and the harness
+      has failed at the one thing it exists for. Keying on a version label
+      instead of the text has the same hole whenever someone edits without
+      bumping the label. Leave out the model and a model swap is invisible. Leave
+      out the parameters and a change of temperature or output limit is not
+      tested. Leave out the input and every item gets the first item's answer,
+      which at least fails loudly. Two further points. The grader is deliberately
+      not in the key: grading is cheap, so I always re-grade cached responses,
+      and a grader fix takes effect without spending on model calls. And a cache
+      freezes one sample of a process that varies. That is what makes reruns
+      free and comparisons exact, and it also hides run-to-run noise, which is
+      why I measured the noise separately with the cache off.
+  - prompt: "You ran the unchanged prompt three times with the cache off. Explain what the spread means for your threshold and for how you read a score change."
+    answer_key: >-
+      The spread is the resolution of the instrument. Even at temperature 0 a
+      hosted model can return different outputs for the same request, and near a
+      decision boundary one different token flips an item from pass to fail. If
+      my three runs score 33, 34 and 33 out of 40, then a change that moves the
+      score by one item is indistinguishable from running the same prompt again.
+      With 40 items each one is 2.5 points, so anything under about 5 points is
+      noise until shown otherwise. Three consequences. The threshold has to sit
+      below the baseline by at least that spread, or the build fails at random
+      and people learn to ignore or re-run it, which is worse than having no
+      gate. Comparisons should be per item, not just on totals: which items
+      changed, and did they change in the same direction on a repeat? And the
+      items that flip between identical runs are worth a list of their own. They
+      are the borderline cases under the current prompt. I can run those three
+      times and take the majority, or tighten the prompt until they stop
+      flipping, and either way they should not be in a must-pass list while they
+      are unstable. A 40-item set cannot detect a 2-point improvement, and the
+      right response to needing that precision is more items in the slice I care
+      about.
+  - prompt: "Your harness has an overall threshold, per-slice floors and a no-regression list. Say what each one catches that the other two miss."
+    answer_key: >-
+      The overall threshold catches a broad decline: a model swap or a prompt
+      rewrite that makes everything a little worse. It is the simplest gate and
+      the easiest to defeat, because a gain in one place pays for a loss in
+      another. On the fixture, v2 clears an overall bar of 0.80 while having
+      broken 7 items. Per-slice floors catch exactly that trade. A floor on the
+      normal slice notices the move from 49 to 48 of 60 even though the total
+      rose, and a floor on the injected or Spanish slice stops a small, important
+      group being averaged away by the large easy one. Their weakness is that
+      small slices are noisy: with 6 items in a slice one flip is 17 points, so
+      the floors have to be loose or the slices have to grow. The no-regression
+      list catches specific items that must never fail again whatever the totals
+      say: the bug that reached a customer, the injected ticket that got a
+      refund approved. It is the same idea as a regression test for a fixed bug.
+      Its weakness is the opposite of the threshold's. It knows nothing about
+      inputs that are not on the list, and it grows stale unless every serious
+      failure is added to it. Used together: the list protects what has already
+      been fixed, the floors protect each kind of input, and the overall number
+      is the summary people look at first.
+reflection_prompt: "What threshold did you set, how did you choose it, and what would make you lower it on purpose?"
+struggle_signals:
+  - "learner compares only the two overall scores and never lists which items changed"
+  - "learner leaves the prompt text out of the cache key"
+  - "learner sets the threshold above the measured baseline and gets a build that fails at random"
+  - "learner never measures run-to-run variation with the cache off"
+  - "learner's harness needs manual steps, so it is not run"
 ---
 
-**Proposed session.** Wire the golden set and graders into a test runner with caching and a threshold, then break the prompt on purpose and watch it go red.
+## Why this node exists
 
-**Proposed checkpoint.** The score before and after the deliberate break, the threshold, and the wall-clock time and cost of one full run.
+You have a golden set and graders. So far you run them when you remember to.
+That lasts until the first busy week, and then a prompt edit that fixes one
+ticket and breaks six goes out because nobody re-ran anything.
+
+Ordinary software solved this long ago: tests run on every change and a failing
+test blocks the merge. This node does the same for prompts and models. The
+differences from a normal test suite are that a run costs money, takes minutes,
+and does not give exactly the same answer twice. The harness you build handles
+all three.
+
+## The session
+
+### 1. Compare two runs on known data
+
+`eval-runs.jsonl` has 80 golden items. Each line records whether prompt `v1`
+and prompt `v2` passed that item, the item's slice (`hard` or `normal`) and, for
+failures, a cause. Ignore the cause columns until node 2.5 (Error analysis).
+
+Write `evals/compare.py`. Given two sets of per-item results it prints:
+
+```text
+            v1            v2
+overall     59/80 0.7375  65/80 0.8125
+hard        10/20         17/20
+normal      49/60         48/60
+changed 20: fixed 13, regressed 7
+regressed: G-06 G-11 G-17 G-55 G-57 G-58 G-75
+```
+
+Look at that output for a minute. The overall line says ship it. The `normal`
+line and the last line say something else. A harness that prints only the first
+line would have waved v2 through.
+
+Node 1.5 (Prompts under version control) had you diff the outputs of two prompt
+versions. This is that diff with a grader attached: not only "what changed" but
+"what got worse".
+
+### 2. Decide how much a difference means
+
+Sixty of the 80 items did the same thing under both prompts. They tell you
+nothing about which is better. Of the 20 that changed, 13 favour v2.
+
+If the prompts were equally good and each flip were a coin toss, how often
+would you see 13 or more out of 20?
+
+```python
+from math import comb
+sum(comb(20, k) for k in range(13, 21)) / 2**20   # 0.1316
+```
+
+About one time in eight. That is the sign test, and it is all the statistics
+this node needs: count the items that changed, count how many went each way,
+and ask whether a coin would do that. Run it on the hard slice alone (9 fixed, 2
+broken) and the answer is about 0.03. The improvement on hard tickets is real.
+The improvement overall is not yet shown.
+
+### 3. One command
+
+Now your own. `python evals/run.py --prompt triage@v3` must:
+
+1. load `evals/golden.jsonl`
+2. render the prompt for each item and call the model through the client from
+   node 0.5 (A client you can trust), so every call lands in the log
+3. grade each output with `graders.py` from node 2.2
+4. write one JSON line per item to `evals/results/triage@v3.jsonl`: item id,
+   slice, raw output, pass or fail per grader, the grader's reason
+5. print the summary table and the comparison with the stored baseline
+6. exit non-zero if a gate fails
+
+Keep the raw output in the results file. Node 2.5 reads it.
+
+### 4. Cache responses
+
+```python
+key = sha256(json.dumps({
+    "model": model, "params": params,
+    "prompt": rendered_prompt, "input": item["input"],
+}, sort_keys=True).encode()).hexdigest()
+```
+
+Store the response under that key on disk. An unchanged item with an unchanged
+prompt costs nothing the second time. Edit one line of the prompt and every key
+changes, which is correct. Always re-run the graders, even on cached responses:
+grading is free and graders get fixed.
+
+Verify the cache with the call log, not by feel: a second identical run should
+add zero lines to it.
+
+### 5. Measure the noise
+
+Turn the cache off and run the same prompt three times. Record the three
+scores and which items differed. This is the smallest change your harness can
+see. Question 3 is about what to do with it.
+
+### 6. Gates
+
+Put thresholds in `evals/thresholds.json`, in the repo, so changing one is a
+reviewed commit:
+
+```json
+{"overall": 0.80, "slices": {"injected": 0.80, "spanish": 0.80}, "must_pass": ["G-012", "G-031"]}
+```
+
+Three kinds, and question 4 explains why you want all of them. Set the numbers
+from what you measured: the current baseline minus the noise from step 5. A
+threshold you hope to reach one day is a target, and it belongs in a planning
+document. A gate set above the baseline fails every build.
+
+### 7. Break it on purpose
+
+Delete the instruction that handles the dollar-figure trap, or the few-shot
+example for mixed tickets. Run the command. It should exit 1 and name the items
+that regressed. If it stays green, either your golden set has no item that
+needs that instruction, which is worth knowing, or the cache key is wrong.
+
+Restore the prompt and confirm it goes green again.
+
+### 8. Put it in CI
+
+Any CI system that runs a command and reads the exit code will do. The job
+needs the API key as a secret, the cache directory restored between runs, and
+a trigger on changes to prompt files, grader code, the golden set and the model
+setting. Add a spend guard: if a cold run would exceed a fixed number of calls,
+stop and say so.
+
+## What a run costs
+
+Read it off the call log, with the arithmetic from node 0.4 (Cost, latency
+and rate limits). As a
+sanity check with the fictional prices in `prices.json`: a triage call of about
+500 input and 30 output tokens on `qh-small` costs (500 * 0.25 + 30 * 1.25) /
+1,000,000 dollars, so 40 items is well under a cent. The same run on `qh-large`
+is 60 times that. A judge pass over long drafts on a mid-sized model is where
+eval bills come from, and the cache is what keeps them flat.
+
+Wall-clock time matters as much. A run that takes 20 minutes will not be run
+before every commit. Parallelise within your rate limit, cache, and keep the
+per-commit set small. The held-out 10 from node 2.1 are not in this loop at
+all: run them by hand before a release.
+
+## What you have at the end
+
+```text
+evals/
+  run.py            the one command
+  compare.py        fixed / regressed / by slice, for any two result files
+  thresholds.json   overall, per-slice, must-pass
+  results/          one file per prompt version, raw outputs included
+  .cache/           responses by key
+```
+
+Every later phase adds a result file here. Phase 3 adds retrieval metrics to
+the same runner, phase 4 adds agent tasks, phase 5 compares models with
+`compare.py`, and phase 6 feeds production failures into `golden.jsonl`.
+
+## Common walls
+
+**The score never changes when you edit the prompt.** The cache key does not
+include the rendered prompt text.
+
+**CI fails one run in five with no change.** The threshold is inside the noise
+band, or an unstable item is on the must-pass list. Lower the gate or fix the
+item; do not teach the team to press re-run.
+
+**The harness passes but users complain.** The golden set does not contain the
+failing kind of input. Add it. A green build only means "no worse on these
+items".
+
+**You are tempted to raise the score by editing a label.** A label change is a
+separate commit with a reason, and the old results are no longer comparable.
+
+## Before you move on
+
+You have a command that turns a prompt change into a list of items that got
+better and items that got worse. Node 2.5 opens the ones that fail and asks
+why.

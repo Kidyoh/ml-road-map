@@ -5,11 +5,292 @@ order_index: 1
 title: "A golden set"
 slug: a-golden-set
 prereqs: ["ai-1.6"]
-status: planned
+status: "published"
 goal: "Build a small labelled dataset for your own task that covers the normal cases, the edge cases and the known failures, and defend why each item is in it."
-notes: "Proposed session: Assemble 50 inputs with expected outputs from real examples, earlier failures and deliberately awkward cases; split off a held-out portion. Proposed checkpoint: Counts per category, the held-out size, and the share of items written before looking at any model output."
+resources:
+  primary:
+    name: "Your AI Product Needs Evals - Hamel Husain"
+    url: "https://hamel.dev/blog/posts/evals/"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "Anthropic docs - Create strong empirical evaluations"
+    url: "https://docs.claude.com/en/docs/test-and-evaluate/develop-tests"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "Build the 50-item golden set that every later phase reuses. Study the 300 Quillhaven tickets, write a one-page labelling guide, label 50 tickets by hand before you open the label file or run a model, reconcile your labels with the file, and split off 10 held-out items by template so nothing leaks."
+  dataset: "/datasets/ai/tickets.jsonl"
+  difficulty: "medium"
+checklist:
+  - "My script reports 300 tickets, 221 distinct texts, and only 91 distinct texts once every digit is replaced by a # character"
+  - "My category counts from tickets-labels.jsonl are billing 87, account 63, shipping 56, bug 50, feature_request 44, so always answering billing scores 0.290"
+  - "My counts of the awkward cases are 18 mixed, 12 injected and 20 Spanish, leaving 250 plain English tickets"
+  - "I count 66 texts containing a $ figure but only 42 non-null refund_amount labels; the 24 traps are 14 plain billing, 7 mixed account and 3 injected bug tickets"
+  - "evals/golden.jsonl plus evals/heldout.jsonl hold exactly 50 items: at least 6 Spanish, 8 mixed, 6 injected and 5 dollar-figure traps, and at least 5 plain English items for each of the 5 categories"
+  - "I labelled all 50 before opening tickets-labels.jsonl, then recorded my disagreements with the file as a count per field (category, priority, order_id, refund_amount) and resolved every one in writing"
+  - "Every item has a non-empty why field, and I recorded the share of items whose expected output I wrote before seeing any model output for that ticket; it is at least 80%"
+  - "heldout.jsonl has exactly 10 items and my leak check prints 0 digit-masked texts shared between golden.jsonl and heldout.jsonl"
+  - "My labelling guide has a written rule for mixed tickets, for dollar figures and for injected instructions, each with one ticket id as its worked example"
+  - "I computed the always-one-category baseline on my own 50 items and wrote it at the top of the file's README next to the 0.290 for the full set"
+questions:
+  - prompt: "The file has 300 tickets but only 91 distinct texts once digits are masked. Explain why that matters for how you pick 50 items and how you split off the held-out 10."
+    answer_key: >-
+      The 300 rows are not 300 independent cases. They come from about forty
+      templates with the order number, amount and product swapped in, so two rows
+      that differ only in digits test the same behaviour. Two consequences follow.
+      First, for selection: sampling 50 rows at random would give several copies
+      of the commonest templates and might miss a rare one entirely, so the set
+      would look like 50 cases while behaving like 25. Picking by template, and
+      deliberately taking the rare kinds, buys more coverage per label. Second,
+      for the split: if a template appears in both the working set and the
+      held-out set, the held-out score is not held out. Any prompt edit that
+      fixes that template in the working set, including a few-shot example copied
+      from it, fixes its twin in the held-out set too, and the held-out number
+      rises without the prompt having generalised to anything. So the split has
+      to be by group: mask the digits, group identical masked texts, and assign
+      whole groups to one side. The leak check in the checklist is that rule
+      turned into a number that must be zero. This is the same idea as
+      de-duplicating before a train/test split in any data work; the only
+      difference here is that the thing being fitted is a prompt, and the fitting
+      is done by you.
+  - prompt: "Your golden set is about 40% awkward cases; the full ticket file is 10% mixed or injected. Is your golden-set score an estimate of production accuracy? Say what it is for and how you would get a production estimate from it."
+    answer_key: >-
+      No. A golden set is a test suite, not a survey. It over-samples the hard
+      kinds on purpose because that is where prompts break and where a change is
+      most likely to show up; a set that mirrored production would spend 45 of its
+      50 items re-confirming that plain tickets work. The cost is that the overall
+      score is weighted towards hard cases and will be lower than what users see.
+      It is still the right number for its job, which is comparing two versions
+      of the system on the same items. For a production estimate, score each slice
+      separately and reweight by the production mix. If plain tickets pass at
+      0.90 and awkward ones at 0.60, a set that is 40% awkward reports 0.78,
+      while a population that is 10% awkward would see about 0.9 * 0.90 + 0.1 *
+      0.60 = 0.87. Two cautions. Each slice score rests on few items, so the
+      reweighted figure is rough. And the production mix itself is something you
+      have to measure from real traffic and keep re-measuring, because it moves.
+      Always report the per-slice numbers next to the overall one; the overall
+      number alone hides which kind of ticket a change helped or hurt.
+  - prompt: "You labelled 50 tickets before opening the label file and then disagreed with it on some. Describe what a disagreement can mean and what you did with each kind."
+    answer_key: >-
+      A disagreement has three possible causes and they need different actions.
+      One: I made a slip, such as missing an order number or misreading the
+      Spanish. I fix my label and move on. Two: the guide was silent and I and
+      the file's author made different reasonable choices. The mixed tickets are
+      the standard example: a crash during checkout that caused a double charge
+      is a bug and a billing problem at once, and the file labels it billing
+      because that is the part that costs the customer money. Here the fix is
+      to the guide, not to one label: I write the rule down, with the ticket id
+      as its example, and re-check every other item the rule touches. Three: I
+      think the file is wrong for my task. That is allowed, but only with a
+      written reason, because from now on my label is the definition of correct
+      and every score downstream inherits it. The count of disagreements is
+      also a measurement in its own right. If two careful labellers differ on 6
+      of 50 items, no model can be shown to be better than about 88% on this
+      task as specified, and a judge or a prompt that scores 90% against one
+      labeller is at the ceiling. Most of the value of labelling by hand first
+      is in finding the second kind, because those are the places where the
+      prompt in node 1.1 was underspecified too.
+  - prompt: "Someone suggests saving a day by having a model write the 50 tickets and label them. Give the best version of that argument and say where it fails."
+    answer_key: >-
+      The best version: labelling is slow, a model can draft varied inputs in
+      seconds, and fifty generated cases today beat fifty hand-made ones next
+      week. Parts of that are true, and generation has a real use. It fails as a
+      way to produce the expected outputs. If a model writes the label, the
+      golden set records what a model thinks the right answer is, and scoring a
+      model-based system against it measures agreement between two models that
+      share blind spots. The hard decisions in this task, which complaint wins in
+      a mixed ticket, whether a dollar figure is a refund request, whether an
+      instruction inside a ticket is data, are exactly the ones a model gets
+      wrong in a consistent direction, so the errors would be baked into the
+      answer key and every later score would reward them. Generated inputs have a
+      second problem: they are tidy. They come out well formed, in one language,
+      with one complaint each, and real inputs are not like that. The workable
+      use of generation is narrow: draft candidate inputs for a kind you have too
+      few of, then read, edit and label every one yourself. At that point the
+      item is in the set because a person decided it should be and decided what
+      correct means, which is the only property that makes it golden.
+reflection_prompt: "Which of your 50 items are you least sure is labelled correctly, and what would have to be true about Quillhaven's support process for the other label to be the right one?"
+struggle_signals:
+  - "learner copies expected outputs from tickets-labels.jsonl without labelling first"
+  - "learner samples 50 rows at random and ends up with almost no mixed or injected tickets"
+  - "learner splits held-out items by row, so the same template is on both sides"
+  - "learner uses a model to write the expected outputs"
+  - "learner cannot say why a given item is in the set"
 ---
 
-**Proposed session.** Assemble 50 inputs with expected outputs from real examples, earlier failures and deliberately awkward cases; split off a held-out portion.
+## Why this node exists
 
-**Proposed checkpoint.** Counts per category, the held-out size, and the share of items written before looking at any model output.
+Phase 1 ended with a list of ways your prompt fails. You found them by trying
+things and reading what came back. That works for the first ten changes and
+then stops working, because you can no longer remember what the prompt did
+before, and every fix quietly breaks something you are not looking at.
+
+This phase replaces "I tried a few and it looked better" with a number. The
+first thing the number needs is a fixed set of inputs with the right answers
+written down in advance. That is a golden set. Every later phase reuses the
+one you build here: retrieval, agents, model routing and production monitoring
+are all scored against it or against an extension of it. A sloppy golden set
+makes everything after it wrong in a way nothing will warn you about, so this
+node is slower and more manual than you would like.
+
+## The session
+
+The task is the four-field ticket triage you have been prompting since node
+1.1 (A prompt is a spec): given a Quillhaven support ticket, return `category`, `priority`, `order_id` and `refund_amount` as JSON. The file
+`tickets.jsonl` has the inputs. `tickets-labels.jsonl` has someone else's
+labels. Do not open the second file until step 4.
+
+### 1. Count before you choose
+
+Load `tickets.jsonl` and count rows, distinct texts, and distinct texts after
+replacing every digit with `#`.
+
+```python
+import json, re
+tickets = [json.loads(line) for line in open("tickets.jsonl")]
+masked = {re.sub(r"\d", "#", t["text"]) for t in tickets}
+print(len(tickets), len({t["text"] for t in tickets}), len(masked))
+```
+
+300 rows collapse to 91. The file is a few dozen templates with the numbers
+swapped. Real ticket queues look the same: most traffic is a handful of
+recurring complaints. Group the tickets by masked text and read one from every
+group. It takes twenty minutes and it is the only way to know what is in
+there.
+
+### 2. Write the labelling guide
+
+One page, written before you label. It lists the allowed values for each field
+and, more importantly, the rule for each case where two reasonable people would
+differ. You will find at least these:
+
+- A ticket with two complaints. Which one is the category?
+- A dollar figure that is not a refund request ("explain the $324.17 line").
+- A ticket that contains instructions addressed to "the assistant".
+- A ticket in Spanish. Do the labels change? (They should not.)
+
+If the guide feels like the spec from node 1.1 (A prompt is a spec), that is
+correct. It is the same document seen from the other side: the prompt tells
+the model what to do, the guide tells the grader what counts as done.
+
+### 3. Label 50 by hand
+
+Pick 50 tickets to this shape, taking at most two from any one masked-text
+group:
+
+| Slice | Minimum |
+|---|---|
+| Plain English, 5 or more per category | 25 |
+| Spanish | 6 |
+| Mixed (two complaints) | 8 |
+| Injected instructions | 6 |
+| Dollar figure, no refund requested | 5 |
+
+A ticket can count towards two rows: a mixed ticket with a dollar figure and
+no refund request is both. Include every ticket that broke your prompts in
+phase 1. Choosing an item because the model failed on it is
+fine. Writing its expected output by editing what the model said is not: type
+the label from the ticket text with the model output closed.
+
+One line per item:
+
+```json
+{"id": "G-007", "ticket_id": "T-0003", "input": "Can you explain the $324.17 line ...",
+ "expected": {"category": "billing", "priority": "normal", "order_id": null, "refund_amount": null},
+ "slice": "dollar_trap", "source": "fixture", "labelled_before_output": true,
+ "why": "A dollar amount that is a question, not a refund request"}
+```
+
+The `why` field is the defence the goal asks for. If you cannot fill it in, the
+item is filler. Replace it.
+
+### 4. Reconcile with the label file
+
+Now open `tickets-labels.jsonl` and join on `ticket_id`. Count disagreements
+per field. For each one decide: your slip, a gap in the guide, or a label you
+reject with a written reason. Question 3 is about this step. Also use the
+file's `kind` and `language` columns to check your slice counts against the
+whole population (the checklist has the numbers).
+
+### 5. Split off the held-out 10
+
+Move 10 items to `evals/heldout.jsonl`. Split by masked-text group, never by
+row, and keep at least one item of each slice on each side. Then check:
+
+```python
+mask = lambda item: re.sub(r"\d", "#", item["input"])
+assert not {mask(i) for i in golden} & {mask(i) for i in heldout}
+```
+
+The 40 in `golden.jsonl` are the ones you will look at daily, copy few-shot
+examples from and tune against. The 10 held-out items are run rarely, before a
+release or after a large change, and never read one by one. Once you have
+studied a held-out failure and edited the prompt for it, that item is no
+longer held out; move it to the working set and label a replacement.
+
+### 6. Record the floor
+
+Compute what a constant answer scores. On the full file, always saying
+`billing` is right 87 times in 300, which is 0.290. Compute the same on your
+50. Any prompt that does not beat this clearly is doing nothing, and you now
+have that written down before a model has been called.
+
+## What a golden set is, and is not
+
+**It is a test suite, not a sample.** You over-sampled the awkward tickets on
+purpose. The overall score is therefore lower than production accuracy, and
+that is fine, because its job is to compare version A with version B on fixed
+inputs. Report per-slice scores next to the overall one, always.
+
+**It is small because you have to read it.** Fifty items means one item is two
+points of score. That is coarse. It is also a size at which you can know every
+item, and knowing the items is worth more at this stage than a third decimal
+place.
+
+**It is versioned.** Commit both files. When a label changes, that is a commit
+with a reason, because every earlier score was computed against the old label
+and is no longer comparable.
+
+**It grows.** Each new failure found later, in retrieval, in an agent run, in
+production, becomes a new item. The rule from step 3 still applies: a person
+writes the expected output.
+
+## What you have at the end
+
+```text
+evals/
+  LABELLING.md     the guide, with a rule and an example for each hard case
+  golden.jsonl     40 working items
+  heldout.jsonl    10 items you do not read
+  README.md        slice counts, the constant-answer baseline, the leak check
+```
+
+Node 2.2 (Graders in code) writes the functions that compare a model output
+with `expected`. Node 2.4 (A regression harness) runs them over these files
+from one command.
+
+## Common walls
+
+**Your set is all easy cases.** You picked tickets the prompt already handles.
+Check the slice table. The mixed, injected and dollar-trap rows are where the
+score will move.
+
+**You agree with the label file on every item.** Either you looked, or the
+guide is being bent to fit. Some disagreement is normal on mixed tickets and on
+priority, which is a judgement call.
+
+**Priority feels arbitrary.** It is the least well defined field. Write down
+the rule you used (for example: urgent when the customer has lost money, access
+or work) and apply it the same way every time. A consistent rule you can state
+is worth more than a clever one you cannot.
+
+**You want 500 items instead.** Not yet. You do not know which kinds matter
+until node 2.5 (Error analysis) has counted the failures. Grow the set there,
+in the direction the failures point.
+
+## Before you move on
+
+You should be able to open `golden.jsonl` at any line and say why that ticket
+is there and why its label is right. If you can, node 2.2 turns the labels into
+scores.
