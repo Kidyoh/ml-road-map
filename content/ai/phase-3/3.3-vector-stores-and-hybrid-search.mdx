@@ -5,11 +5,246 @@ order_index: 3
 title: "Vector stores and hybrid search"
 slug: vector-stores-and-hybrid-search
 prereqs: ["ai-3.2"]
-status: planned
+status: "published"
 goal: "Put the index in a real store, add keyword search beside vector search, and show the queries each one wins."
-notes: "Proposed session: Load the chunks into a vector store with metadata filters, add BM25, and combine the two rankings. Proposed checkpoint: Recall@5 for vector-only, keyword-only and hybrid, and the query latency of each."
+resources:
+  primary:
+    name: "pgvector - vector similarity search for Postgres"
+    url: "https://github.com/pgvector/pgvector"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "Okapi BM25 - Wikipedia"
+    url: "https://en.wikipedia.org/wiki/Okapi_BM25"
+    type: "article"
+    cost: "free"
+session:
+  brief: "Implement reciprocal rank fusion and prove it against a fixture where the hybrid ranking has one right answer. Then load your handbook chunks into a real vector store with metadata, add BM25 keyword search beside it, fuse the two, and record recall@5 and query latency for vector-only, keyword-only and hybrid."
+  dataset: "/datasets/ai/retrieval.json"
+  difficulty: "medium"
+checklist:
+  - "On retrieval.json the keyword ranking alone scores recall@5 = 0.383 and MRR = 0.706, against 0.433 and 0.541 for my vector ranking"
+  - "My reciprocal rank fusion with k = 60 over the top 20 of each ranking scores recall@5 = 0.450 and MRR = 0.723"
+  - "For q-01 my fused top three are p-49, p-37, p-43 in that order; p-37 and p-43 tie at 1/61 + 1/69 = 0.03089 and I break the tie by id"
+  - "Per query on recall@5, vector beats keyword on 8 queries, keyword beats vector on 6, and 6 are level; for q-20 the keyword top 20 contains no gold passage at all"
+  - "Of the 60 gold passages, the vector top 20 contains 52, the keyword top 20 contains 40, and my fused list contains 59"
+  - "My handbook chunks live in a named vector store that persists to disk; after restarting the process, 5 test queries return the same top 5 ids as my NumPy search from node 3.2, or I recorded how many differ"
+  - "A query filtered by metadata to the refunds document returns only refunds chunks, and my store holds exactly 4 section chunks for that document"
+  - "I recorded recall@5 on the 48 answerable handbook questions for vector-only, keyword-only and hybrid, all over the same chunks"
+  - "I recorded the median query latency in milliseconds for each of the three, with the time spent embedding the query reported separately from the time spent searching"
+  - "I wrote down one handbook question that keyword search wins and one that vector search wins, with the reason for each"
+questions:
+  - prompt: "On the fixture, vector search scores recall@5 0.433 and MRR 0.541; keyword scores 0.383 and 0.706; the fusion scores 0.450 and 0.723. Interpret all six numbers. What did fusion actually buy?"
+    answer_key: >-
+      The two retrievers are differently good. Vector search finds more of
+      the relevant passages in its top 5 (0.433 against 0.383) but ranks
+      them loosely: MRR 0.541 means its first relevant passage is typically
+      around rank 2, and its top hit is relevant for only 7 queries of 20.
+      Keyword search finds slightly fewer but is sharp at the top: MRR
+      0.706, top hit relevant for 13 of 20. That is the usual pattern.
+      Exact word matches are strong evidence when they exist, so keyword
+      search is precise, and blind when the query is a paraphrase. Fusion
+      scores 0.450 and 0.723: the best of both columns, by a small margin
+      in each. So the headline gain looks modest, and it is worth being
+      honest about that. Fusion did not conjure new relevant passages into
+      the top 5; a rank-based vote between two imperfect lists cannot do
+      that. What it bought is coverage and robustness. The fused list
+      contains 59 of the 60 gold passages, where vector's top 20 had 52 and
+      keyword's had 40, and it has no catastrophic queries: for q-20
+      keyword found nothing and fusion still returned what vector knew.
+      That wide, reliable candidate list is exactly what a reranker needs,
+      which is why node 3.4 comes next.
+  - prompt: "Reciprocal rank fusion ignores the scores and uses only ranks. Explain why, show how the score of one passage is computed, and say what the constant k does."
+    answer_key: >-
+      The two score scales are not comparable. Cosine similarity lives
+      between -1 and 1 and, for a given model, usually in a narrow band of
+      it. BM25 is unbounded, grows with the number of matching query terms,
+      and changes when the corpus changes. Adding them means one scale
+      silently dominates; normalising them needs per-query statistics that
+      are fragile when a list is short or one score is an outlier. Ranks
+      have neither problem: rank 3 means the same thing in every list. RRF
+      gives a passage, from each list it appears in, a contribution of
+      1 / (k + rank), with rank starting at 1, and sums the contributions.
+      With k = 60, a passage at rank 2 in both lists scores 1/62 + 1/62 =
+      0.03226. A passage at rank 1 in one list and rank 9 in the other
+      scores 1/61 + 1/69 = 0.03089, so two moderately high placements beat
+      one win and one middling result. A passage missing from a list simply
+      gets nothing from it. The constant k flattens the curve. With a small
+      k, rank 1 is worth far more than rank 2 and a single list's favourite
+      wins; with k = 60 the top ranks are worth nearly the same and
+      agreement between lists matters more than position in either. Exact
+      ties are common, so a deterministic tie-break is part of the
+      algorithm.
+  - prompt: "Your colleague wants to skip the vector store and keep using a NumPy array. When are they right, and what specifically does a store give you once they are wrong?"
+    answer_key: >-
+      They are right more often than the tooling market suggests. Exact
+      search is one matrix multiplication; over tens of thousands of
+      vectors it takes a few milliseconds and returns the true nearest
+      neighbours. For a corpus that size that fits in memory, changes
+      rarely, and needs no filtering, an array on disk is simpler and more
+      accurate than any index. A store earns its place when one of four
+      things becomes true. The corpus is large enough that scanning it
+      costs too much, so you need an approximate index such as HNSW, which
+      walks a graph of neighbours instead of comparing against everything
+      and trades a little recall for a large speedup. The data changes, and
+      you need inserts, updates and deletes without rebuilding. You need
+      metadata filters, such as "only this customer's documents" or "only
+      the current policy version", applied together with the similarity
+      search, which is also how access control is enforced. Or you need it
+      to survive restarts and be shared between processes. The cost is that
+      approximate search can miss true neighbours, and filters interact
+      with the index in ways that reduce recall. So after moving, compare
+      the store's results with exact search on your test queries. If they
+      differ, that is a number to know, not a reason to panic.
+reflection_prompt: "Look at the questions your own users would ask. What share contain an exact identifier, product name or error code? What share are paraphrases of something written in other words? Which retriever were you about to ship without the other?"
+struggle_signals:
+  - "learner adds cosine scores to BM25 scores directly"
+  - "learner starts ranks at 0 in the fusion formula and cannot reproduce 0.723"
+  - "learner reports hybrid as better without a per-query comparison"
+  - "learner measures latency including the embedding call and blames the store"
+  - "learner never checks the store's results against exact search"
 ---
 
-**Proposed session.** Load the chunks into a vector store with metadata filters, add BM25, and combine the two rankings.
+## Why this node exists
 
-**Proposed checkpoint.** Recall@5 for vector-only, keyword-only and hybrid, and the query latency of each.
+At the end of node 3.2 (Chunking) your index was a NumPy array and a list of
+strings in one process. That works. It also forgets everything when the process
+exits, cannot answer "only search the refunds document", and has no idea that
+`QH-28041` is an exact string and not a mood.
+
+This node fixes both things. A store gives the index persistence, metadata and
+filters. Keyword search, run beside vector search and fused with it, covers the
+queries embeddings handle badly. The two have opposite strengths, and you will
+measure that before believing it.
+
+## The session
+
+### 1. Keyword search in one paragraph
+
+BM25 is the standard keyword ranking function and it predates all of this by
+decades. It scores a chunk for a query by adding up, for each query word the
+chunk contains, three effects: rare words count for more than common ones
+(inverse document frequency), repeated occurrences count for more but with
+diminishing returns, and long chunks are penalised so they do not win just by
+containing more words. No model, no vectors, no training.
+
+Use a library (`rank_bm25` in Python, or the full-text search already in
+Postgres, SQLite, Elasticsearch or OpenSearch) or write it from the formula in
+the alt resource; it is about twenty lines. Lowercase the text and split on
+non-letters. Keep digits: `14` and `QH-28041` are exactly what this retriever is
+for.
+
+### 2. Fusion, proven on the fixture
+
+[`retrieval.json`](/datasets/ai/retrieval.json) gives each query a
+`keyword_top20`: the ids a keyword search returned, best first. You already have
+the vector ranking from node 3.1. Fuse them:
+
+```python
+def rrf(rankings, k=60, depth=20):
+    scores = {}
+    for ranking in rankings:
+        for rank, pid in enumerate(ranking[:depth], start=1):
+            scores[pid] = scores.get(pid, 0.0) + 1.0 / (k + rank)
+    return sorted(scores, key=lambda pid: (-scores[pid], pid))
+```
+
+Ranks start at 1. A passage in only one list gets only one term. Ties are
+broken by id, and ties are not rare: a passage at ranks 1 and 9 scores exactly
+what a passage at ranks 9 and 1 does.
+
+Check your implementation against these before going further:
+
+| Ranking | recall@5 | MRR | Gold passages in the list |
+|---|---|---|---|
+| vector (top 20) | 0.433 | 0.541 | 52 of 60 |
+| keyword (top 20) | 0.383 | 0.706 | 40 of 60 |
+| fused | 0.450 | 0.723 | 59 of 60 |
+
+For `q-01` the fused top three are `p-49`, `p-37`, `p-43`. `p-49` was second in
+both lists and beats `p-37`, which was first in one and ninth in the other.
+That is what the fusion is for.
+
+Then count per query which retriever has the better recall@5. Vector wins 8,
+keyword wins 6, and 6 are level. Neither dominates. Question 1 asks what the
+fusion bought, and the honest answer is in the last column more than the first.
+
+### 3. Put the chunks in a store
+
+Pick any store you can run locally: Postgres with the pgvector extension,
+SQLite with a vector extension, or an embedded store such as Chroma, LanceDB or
+Qdrant's local mode. The choice matters less than the comparison you make next.
+
+Load the 48 section chunks from node 3.2 with their vector and this metadata:
+document id, section number, heading, and the chunking strategy. Then:
+
+- Restart your process and query again. The index must still be there.
+- Run 5 queries through the store and through your NumPy search. Compare the
+  top 5 ids.
+- Run a query with a filter on `doc = "refunds"`. Every result must be one of
+  that document's 4 chunks.
+
+### 4. Why the store may disagree with NumPy
+
+Your NumPy search compares the query against every vector. That is exact, and
+its cost grows linearly with the corpus. Stores built for millions of vectors
+use an approximate nearest neighbour index instead, most often HNSW: a graph in
+which each vector is linked to some of its neighbours, searched by hopping
+toward the query. It visits a tiny fraction of the vectors and usually finds
+the true top results. Usually.
+
+At 48 chunks most stores do an exact scan anyway and your comparison will show
+no difference. Make the comparison regardless. The habit is what matters: the
+store's recall against exact search is a number you can measure, and at scale
+it is below 1.
+
+### 5. Three retrievers on the handbook
+
+Run the 48 answerable questions through vector-only, keyword-only and hybrid
+(your `rrf` over the top 20 of each), all over the same 48 section chunks. Score
+with node 3.2's rule: a hit is a chunk containing the whole fact sentence.
+
+Record recall@5 for each. Then record latency: time each query over the 48 and
+take the median. Separate the embedding call from the search itself. For hosted
+embeddings the network round trip to embed the query is usually most of the
+total, and BM25 does not pay it at all.
+
+### 6. Find the queries each one wins
+
+List the questions where keyword and vector disagree on whether the gold chunk
+is in the top 5. Read them. Handbook questions that reuse the document's words
+("restocking fee") favour keyword. Questions that paraphrase ("how long until
+my money is back?" for a section headed "Processing time") favour vectors. Write
+a few paraphrased questions of your own if the provided ones do not separate
+the two.
+
+## Metadata is not optional
+
+Every chunk should carry where it came from: document, section, position, the
+date it was indexed, and anything you might filter on. Three later nodes depend
+on it. Node 3.5 needs ids to cite. Node 3.6 needs the section to score against.
+And in any real system, "which documents is this user allowed to see" is a
+metadata filter, applied inside the query and not after it.
+
+## Common walls
+
+**Your fused MRR is 0.72 but not 0.723.** Ranks started at 0, or you fused all
+60 vector results instead of the top 20.
+
+**Keyword search returns nothing.** The question and the chunk share no words
+after tokenisation. That is a real result, and the reason fusion must cope with
+a passage being absent from one list.
+
+**Hybrid is no better than vector on the handbook.** Possible on an easy corpus
+with a strong model. Check the per-question table before concluding anything;
+48 questions resolve differences of about two points per question.
+
+**The store is slower than NumPy.** At this size it will be: you are paying for
+a network hop or a disk read to search 48 rows. The store is not for speed at
+this scale.
+
+## Before you move on
+
+You have a fused list that contains nearly every relevant passage and a top 5
+that contains fewer than half of them. Node 3.4 (Reranking) adds a second stage
+whose only job is to reorder that list.

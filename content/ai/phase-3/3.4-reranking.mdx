@@ -5,11 +5,242 @@ order_index: 4
 title: "Reranking"
 slug: reranking
 prereqs: ["ai-3.3"]
-status: planned
+status: "published"
 goal: "Add a second-stage ranker to a retrieval pipeline and decide from measured gain and added latency whether it earns its place."
-notes: "Proposed session: Retrieve 50 candidates, rerank to 5, and compare against retrieving 5 directly. Proposed checkpoint: Recall@5 and MRR with and without the reranker, and the latency it adds per query."
+resources:
+  primary:
+    name: "Pinecone - Rerankers and two-stage retrieval"
+    url: "https://www.pinecone.io/learn/series/rag/rerankers/"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "Cohere - Rerank overview"
+    url: "https://docs.cohere.com/docs/rerank-overview"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "Use the reranker scores in the fixture to measure exactly what a second stage adds, and where its ceiling comes from. Then add a real reranker to your handbook pipeline: retrieve 50 candidates, rerank to 5, compare against retrieving 5 directly, and record the latency it adds per query."
+  dataset: "/datasets/ai/retrieval.json"
+  difficulty: "medium"
+checklist:
+  - "Reranking the vector top 20 by rerank_scores (descending, ties by id) lifts recall@5 from 0.433 to 0.867 and MRR from 0.541 to 1.000 on retrieval.json"
+  - "After reranking the vector top 20, the top result is a gold passage for 20 of 20 queries, and for q-01 the top three are p-01, p-31, p-43"
+  - "My vector recall@20 is 0.867, the same as my reranked recall@5, and I can say in one sentence why the reranker could not go higher"
+  - "Reranking only the vector top 5 leaves recall@5 at 0.433 and raises MRR to 0.800"
+  - "Reranking the hybrid top 20 gives recall@5 = 0.917, the vector top 50 gives 0.983, and all 60 passages gives 1.000"
+  - "On the 48 answerable handbook questions I recorded recall@5 and MRR with and without my reranker, using the same first-stage retriever for both"
+  - "I recorded the latency my reranker adds per query as a p50 and a p95 in milliseconds (linear interpolation, numpy default), together with the number of candidates it scored"
+  - "I measured at two candidate depths, 10 and 50, and recorded recall@5 and added latency at each"
+  - "I computed what my reranker costs per 1,000 queries, in money or in compute time, and wrote it next to the cost of the generation call it feeds"
+  - "I wrote a one-line ship or do-not-ship decision that quotes the gain in recall@5 and the added p95 latency"
+questions:
+  - prompt: "Explain why a reranker is more accurate than the embedding search that feeds it, and why you cannot simply use the reranker for the whole corpus."
+    answer_key: >-
+      Embedding search uses what is called a bi-encoder: the query and each
+      passage are turned into vectors separately, and relevance is estimated
+      afterwards by comparing two vectors. The passage vector was computed
+      before anyone knew the question, so it has to be a general summary,
+      and everything about the match must survive compression into a few
+      hundred numbers. A reranker is usually a cross-encoder: one model
+      reads the query and one passage together and outputs a single
+      relevance score. It can notice that the query asks about the Team
+      plan while the passage prices the Solo plan, or that the passage
+      negates what the query asks, because it sees both texts at once. That
+      is a strictly easier task, and it is why the fixture's reranker puts a
+      gold passage first for all 20 queries where vector search managed 7.
+      The cost is that nothing can be precomputed. Every query needs one
+      model pass per candidate, so scoring a corpus of a million passages
+      means a million passes per query, where embedding search needs one
+      embedding and a fast index lookup. Hence two stages: a cheap
+      retriever casts a wide net over everything and returns tens of
+      candidates, and the expensive model reorders only those. The first
+      stage is judged on recall at the candidate depth, the second on the
+      order of the top few.
+  - prompt: "On the fixture, reranking the vector top 20 gives recall@5 of exactly 0.867, and reranking only the top 5 leaves recall@5 at 0.433. Explain both numbers and what they imply about where to spend effort."
+    answer_key: >-
+      A reranker reorders the candidates it is given. It cannot add a
+      passage the first stage did not return. The vector top 20 contains 52
+      of the 60 gold passages, a recall@20 of 0.867; the other 8 are at rank
+      21 or lower and the reranker never sees them. The fixture's reranker
+      is good enough to pull every gold passage it was shown into the top 5,
+      so recall@5 lands exactly on the ceiling, 0.867. Handing it only the
+      top 5 shows the same rule from the other side: the set of five does
+      not change, so recall@5 stays 0.433. Only the order changes, which
+      lifts MRR from 0.541 to 0.800. Two implications. First, measure the
+      first stage at the depth you rerank, not at 5: recall@20 or recall@50
+      is the ceiling for everything downstream. Second, once the reranker
+      reaches that ceiling, further gains come from the candidate pool.
+      Widening to 50 gives 0.983, and reranking the hybrid top 20 from node
+      3.3 gives 0.917 at the same reranking cost, because the fused list
+      holds more gold passages. A better reranker would have bought nothing
+      here; a better or deeper first stage bought five to twelve points.
+  - prompt: "Your reranker adds 180 ms at p50 and lifts recall@5 by 4 points on your eval set. Describe how you would decide whether to ship it."
+    answer_key: >-
+      Start with whether the 4 points are real. On 48 questions one question
+      is about 2 points, so 4 points is two questions; node 2.4's noise
+      check applies, and I would look at which questions changed and
+      whether any got worse. Then ask what the gain is worth downstream.
+      Retrieval metrics are a means: rerun the end-to-end answer evaluation
+      with and without the reranker and see whether answer accuracy moved.
+      If the generator was already answering correctly from a top 5 with
+      the gold passage at rank 4, moving it to rank 1 changes little. Next,
+      the cost side, in the units the product cares about. 180 ms at the
+      median, but I need the p95 too, because a reranker scoring 50 passages
+      has a long tail and node 0.4 showed that tails are what users feel.
+      Compare it with the latency budget: in a chat interface where the
+      model takes two seconds to answer, 180 ms before the first token is
+      noticeable but tolerable; in autocomplete it is not. Add the money or
+      compute per query. Then check the cheaper alternatives the
+      measurements suggest: rerank 20 candidates instead of 50, or improve
+      the first stage with hybrid search. Ship it if end-to-end accuracy
+      improves by more than noise and the p95 fits the budget; otherwise
+      keep the measurement and do not ship.
+reflection_prompt: "Before measuring, did you expect the reranker to be worth its latency on the handbook? What did the two-depth measurement show, and at what corpus size or question difficulty do you think your answer would flip?"
+struggle_signals:
+  - "learner reranks the top 5 and reports that reranking does not improve recall"
+  - "learner evaluates the first stage only at k = 5 and never at the candidate depth"
+  - "learner reports the reranker's gain without its latency, or the latency without a p95"
+  - "learner compares reranked hybrid against unreranked vector and credits the reranker with both changes"
+  - "learner sends all candidates to an LLM in one prompt and does not check that every returned id was one it was given"
 ---
 
-**Proposed session.** Retrieve 50 candidates, rerank to 5, and compare against retrieving 5 directly.
+## Why this node exists
 
-**Proposed checkpoint.** Recall@5 and MRR with and without the reranker, and the latency it adds per query.
+Node 3.3 (Vector stores and hybrid search) ended on an awkward pair of numbers.
+The fused candidate list contained 59 of the 60 gold passages. The top 5
+contained 27. The right passages are being retrieved; they are in the wrong
+order, and only the top few fit in a prompt.
+
+A reranker is a second, slower, more accurate model whose only job is to reorder
+a short candidate list. It is the highest-leverage component you can add to a
+retrieval pipeline and also the easiest to add for no benefit. This node
+measures both the gain and the price.
+
+## Two ways to score relevance
+
+Everything so far used a **bi-encoder**. Query and passage are embedded
+separately and compared afterwards. The passage vector is computed once, long
+before the question exists, which is what makes search over millions of
+passages fast. It is also the weakness: the passage had to be summarised
+without knowing what would be asked.
+
+A **cross-encoder** reads the query and one passage together and outputs one
+number: how relevant is this passage to this query. It sees both texts at once,
+so it can use the exact words of the question. It is far more accurate, and it
+needs one model pass per query-passage pair, so nothing can be precomputed.
+
+Hence the two-stage design:
+
+| Stage | Looks at | Cost per query | Judged on |
+|---|---|---|---|
+| Retrieve | the whole corpus | one embedding, one index lookup | recall at the candidate depth |
+| Rerank | 20 to 100 candidates | one model pass per candidate | order of the top few |
+
+## The session
+
+### 1. Rerank on the fixture
+
+Each query in [`retrieval.json`](/datasets/ai/retrieval.json) has
+`rerank_scores`: a relevance score for every passage, as a cross-encoder would
+produce. Take your vector top 20 from node 3.1, sort those 20 by reranker score
+descending (ties by id), and score the result.
+
+| Pipeline | recall@5 | MRR |
+|---|---|---|
+| vector, top 5 | 0.433 | 0.541 |
+| vector top 20, reranked | 0.867 | 1.000 |
+
+Recall@5 doubled. The top result is gold for every query. This is what the
+technique looks like when it works.
+
+### 2. Find the ceiling
+
+Look up your vector recall@20 from node 3.1. It is 0.867: the same number.
+That is not a coincidence. The reranker moved every gold passage it was shown
+into the top 5, and the remaining 8 gold passages were never shown to it.
+
+Now rerank only the vector top 5. Recall@5 stays at 0.433, because the same
+five passages come back in a different order. MRR rises to 0.800. A reranker
+can only reorder. **Its ceiling is the first stage's recall at the depth you
+hand over.**
+
+### 3. Raise the ceiling
+
+| Candidates handed to the reranker | Pairs scored | recall@5 |
+|---|---|---|
+| vector top 5 | 5 | 0.433 |
+| vector top 20 | 20 | 0.867 |
+| hybrid top 20 | 20 | 0.917 |
+| vector top 50 | 50 | 0.983 |
+| all 60 | 60 | 1.000 |
+
+Two ways up: go deeper, or hand over a better list. The hybrid top 20 beats the
+vector top 20 at identical reranking cost. That is the payoff of node 3.3 that
+its own recall@5 did not show.
+
+### 4. A real reranker on the handbook
+
+You have three options, and any is fine:
+
+- **A hosted rerank endpoint.** Send the query and a list of texts, get scores
+  back.
+- **A local cross-encoder.** The sentence-transformers library ships small ones
+  that run on a laptop CPU.
+- **The LLM you already use.** Give it the question and the numbered
+  candidates, and ask for the ids of the most relevant five in order, as
+  structured output (node 1.3). Validate that every id it returns is one you
+  sent.
+
+Use the index with the most chunks from node 3.2, the 123 overlapping
+fixed-size chunks, so that there is a real candidate list to cut down. Retrieve
+50, rerank, keep 5. Compare with retrieving 5 directly from the same first
+stage. Record recall@5 and MRR for both on the 48 answerable questions.
+
+### 5. Measure what it costs
+
+Time the rerank step alone for each of the 48 queries. Report p50 and p95
+(linear interpolation, numpy default). Then repeat with 10 candidates instead
+of 50 and record recall and latency again. Cross-encoder cost is linear in the
+number of candidates, so depth is your main dial.
+
+Do the money as well. Suppose an LLM reranker on `qh-small` from `prices.json`
+reads 50 candidates of about 80 tokens each plus 150 tokens of instructions,
+and returns 60 tokens:
+
+```
+input   4,150 tokens x $0.25 / 1M = $0.0010375
+output     60 tokens x $1.25 / 1M = $0.0000750
+per query                           $0.0011125   ->  $1.11 per 1,000 queries
+```
+
+Put that next to the generation call it feeds. If generation costs a third of
+a cent, the reranker has added about a third to the bill for each question.
+
+### 6. Decide
+
+Write one line: ship or do not ship, with the recall@5 gain and the added p95.
+On a 48-chunk section index with a good embedding model, "do not ship" may be
+the right answer. Being able to say so with numbers is the goal of this node.
+
+## Common walls
+
+**The reranker changed nothing.** You handed it the top 5. Hand it 20 or 50.
+
+**Recall went down.** Either the reranker is weaker than your embedding model
+on this kind of text, or it is truncating long passages. Check its input limit.
+
+**The LLM reranker returns ids you never sent.** Validate against the candidate
+list and drop strangers. This is node 1.6 (How prompts fail) in a new place.
+
+**Latency is two seconds.** You are scoring candidates one request at a time.
+Batch them, or cut the depth. Then ask whether the last 30 candidates were
+buying any recall.
+
+**You compared two things at once.** Reranked hybrid against plain vector
+credits the reranker with the fusion's work. Change one stage per comparison.
+
+## Before you move on
+
+Retrieval is now as good as this phase will make it. Node 3.5 (RAG end to end,
+with citations) finally connects it to a model that writes an answer, and
+makes the answer point at the passages it came from.

@@ -5,11 +5,263 @@ order_index: 6
 title: "Evaluating RAG: retrieval or generation?"
 slug: evaluating-rag
 prereqs: ["ai-3.4", "ai-3.5", "ai-2.3"]
-status: planned
+status: "published"
 goal: "When a RAG answer is wrong, tell whether retrieval or generation failed, and measure the two separately."
-notes: "Proposed session: Score retrieval against labelled passages and generation against labelled answers with the right passages forced in; split every failure into one bucket. Proposed checkpoint: Retrieval recall, answer correctness given perfect retrieval, and the count of failures in each bucket."
+resources:
+  primary:
+    name: "Ragas documentation"
+    url: "https://docs.ragas.io/"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "Your AI Product Needs Evals - Hamel Husain"
+    url: "https://hamel.dev/blog/posts/evals/"
+    type: "article"
+    cost: "free"
+session:
+  brief: "Score your handbook pipeline three ways: retrieval alone against the labelled passages, generation alone with the right passage forced into the context, and end to end. Then put every failure into exactly one bucket and let the largest bucket choose your next change."
+  dataset: "/datasets/ai/handbook-questions.jsonl"
+  difficulty: "hard"
+checklist:
+  - "On retrieval.json the vector top 5 contains at least one gold passage for 16 of 20 queries (0.80) while recall@5 is 0.433; for the hybrid ranking the same two figures are 19 of 20 (0.95) and 0.450; I wrote down which definition my handbook retrieval number uses"
+  - "After reranking the vector top 20 on retrieval.json, all three gold passages are in the top 5 for 12 of the 20 queries"
+  - "I recorded my retrieval hit rate@5 on the 48 answerable handbook questions, computed in code with no model call"
+  - "I recorded answer accuracy on the same 48 questions with the gold section forced into the context beside 4 other chunks"
+  - "I recorded end-to-end accuracy on the 48, multiplied my hit rate by my forced-context accuracy, and wrote the two figures side by side with the difference"
+  - "Every end-to-end failure on the 48 is in exactly one of my buckets, and the bucket counts add up to the number of failures"
+  - "I recorded the number of answers that were correct although the gold chunk was not in the context, and looked at each one"
+  - "For the 12 unanswerable questions I recorded the number answered anyway, kept apart from the buckets for answerable questions"
+  - "I hand-labelled 20 answers as faithful or not, ran a model judge on the same 20, and recorded its raw agreement and Cohen's kappa against my labels"
+  - "I made one change aimed at my largest bucket, re-ran, and recorded how many questions moved in each bucket, given that one question is 2.1 points on a set of 48"
+questions:
+  - prompt: "Your end-to-end accuracy is 71%. Describe the two additional measurements that tell you where the missing 29 points went, and how you read them together."
+    answer_key: >-
+      The first is retrieval on its own: for each question, is a chunk
+      containing the answer among those passed to the model? No model call
+      is needed, only the labels. Say that is 80%. The second is generation
+      on its own: force the gold chunk into the context, alongside a few
+      ordinary distractors so the task is realistic, and measure answer
+      accuracy. Say that is 90%. Read together they decompose the result.
+      The pipeline can only be right when retrieval succeeds and generation
+      then succeeds, so the expected end-to-end figure is about 0.80 x 0.90
+      = 0.72, which matches the observed 71%. Now the 29 points have
+      addresses: about 20 are questions where the answer never reached the
+      model, and about 8 are questions where it did and the model still
+      got it wrong. It also sets priorities. Perfect generation would lift
+      the system to 80%; perfect retrieval would lift it to 90%. So work on
+      retrieval first, and no amount of prompt editing can recover more
+      than 8 or 9 points. If the product and the observation disagree
+      badly, that is informative too: an end-to-end number above the
+      product means the model is answering without the evidence, from
+      memory or by luck, and that should worry you more than a low score.
+  - prompt: "List the buckets you sorted failures into, the test that assigns a failure to each, and the fix each bucket points to."
+    answer_key: >-
+      For answerable questions, the first test is whether the gold chunk
+      was in the context. If it was not, the failure is a retrieval miss,
+      and it subdivides by where the chunk was lost: never in the candidate
+      list (first-stage recall, fixed by chunking, hybrid search or going
+      deeper), or in the candidates but outside the top 5 (ordering, fixed
+      by a reranker). If the gold chunk was in the context, the failure is
+      generation, and it subdivides by what the model did: it declined (a
+      false refusal, fixed by loosening the refusal rule or adding an
+      example), it answered with a different number from another chunk
+      (distraction, fixed by fewer or better-ordered chunks or a quote
+      requirement), or it produced unparseable output (node 1.3). A third
+      top-level bucket is the corpus itself: the labelled answer is not in
+      the documents, or two documents disagree, and no pipeline change
+      helps. For unanswerable questions there is one failure, answering
+      anyway, and it is counted separately because its fix pulls against
+      false refusals. Finally there is a bucket that is not a failure by
+      the score but is one in fact: correct answers produced without the
+      gold chunk. Each failure goes in exactly one bucket, assigned by a
+      test in code where possible, so the counts add up and the largest
+      one names the next piece of work.
+  - prompt: "Most real RAG answers are free text, not a number you can compare. Explain how you would grade them, and what you would refuse to hand to a model judge."
+    answer_key: >-
+      Keep everything that can be checked mechanically in code, as node 2.2
+      taught, because code graders are free, fast and do not drift.
+      Retrieval metrics need only labels. Citation validity is set
+      membership. Quote checking is a substring test. Refusal is a boolean
+      field. That leaves two judgements that need reading. One is
+      correctness: does the free-text answer agree with a reference answer
+      written by a person? The other is faithfulness: is every claim in the
+      answer supported by the retrieved passages? Both can go to a model
+      judge, under the rules from node 2.3. Give the judge a narrow
+      question with a binary verdict, show it the answer and the passages,
+      and ask it to quote the supporting text or say there is none. Then
+      calibrate it: label 20 or more cases by hand, measure raw agreement
+      and Cohen's kappa, and read the disagreements. An uncalibrated judge
+      tends to pass fluent answers, which is exactly the failure RAG
+      produces. What I would not hand over: anything code can decide; the
+      retrieval labels themselves, since "is this passage relevant" judged
+      by the same family of model that ranked it is circular; and the
+      final decision to ship. Frameworks that compute these scores are
+      useful scaffolding, but a metric named faithfulness is still a
+      prompt someone wrote, and it needs the same calibration as your own.
+reflection_prompt: "Before you sorted the failures, which bucket did you expect to be largest? Which was, and what would you have spent the next week on if you had not looked?"
+struggle_signals:
+  - "learner reports one end-to-end score and starts editing the prompt"
+  - "learner measures generation with the gold chunk as the only context, with no distractors"
+  - "learner counts a correct answer as a success without checking the gold chunk was retrieved"
+  - "learner uses a model judge for checks that a substring test could do, or uses one without measuring agreement"
+  - "learner changes retrieval and prompt together and cannot say which moved the score"
 ---
 
-**Proposed session.** Score retrieval against labelled passages and generation against labelled answers with the right passages forced in; split every failure into one bucket.
+## Why this node exists
 
-**Proposed checkpoint.** Retrieval recall, answer correctness given perfect retrieval, and the count of failures in each bucket.
+Node 3.5 (RAG end to end, with citations) left you with an accuracy figure and
+a list of wrong answers. The instinct at this point is to open the prompt and
+start editing. Sometimes that is right. Often the answer was never in the
+context, and no wording on earth will make a model read a passage it was not
+given.
+
+A RAG pipeline is two systems in series, and each can fail on its own. Phase 2
+taught you to measure one system. This node applies the same discipline to
+two, so that every failure has an owner and you know which half to work on.
+
+## The session
+
+### 1. Fix your definitions first
+
+Go back to [`retrieval.json`](/datasets/ai/retrieval.json) for five minutes.
+For the plain vector ranking, at least one gold passage is in the top 5 for 16
+of 20 queries. That is a hit rate of 0.80. Recall@5 for the same ranking is
+0.433. For the hybrid ranking the two figures are 0.95 and 0.450.
+
+Same rankings, and a factor of two between the metrics. With three gold
+passages per query, "found something" and "found everything" are different
+claims. After reranking the vector top 20, all three gold passages are in the
+top 5 for 12 of 20 queries: a third, stricter number.
+
+The handbook has one fact per question, so hit rate and recall coincide and
+you can use either word. On your own data they will not. Write the definition
+next to every number you report.
+
+### 2. Measure retrieval alone
+
+For each of the 48 answerable questions in
+[`handbook-questions.jsonl`](/datasets/ai/handbook-questions.jsonl), run your
+retriever and record whether a chunk containing the fact sentence is in the
+top 5. Also record its rank in the candidate list, or "absent".
+
+No model is called. This takes a second to run and costs nothing, which is why
+retrieval should be evaluated far more often than the whole pipeline.
+
+### 3. Measure generation alone
+
+For each of the same 48, build the context by hand: the gold section, plus the
+4 highest-ranked other chunks from your retriever as distractors, in shuffled
+order. Run the generation step from node 3.5 unchanged.
+
+This is answer accuracy given perfect retrieval. The distractors matter. A
+context holding only the gold chunk tests reading comprehension on a single
+paragraph, and every model passes that.
+
+### 4. Measure end to end and compare
+
+You have this from node 3.5; re-run it so that all three numbers come from the
+same code on the same day.
+
+```
+retrieval hit rate@5                 r
+accuracy with gold forced in         g
+expected end to end, r x g           ?
+observed end to end                  ?
+```
+
+The product is a prediction. If the observed number is close to it, the two
+stages explain the result. If the observed number is clearly higher, some
+answers are right without evidence. Step 6 looks for those.
+
+### 5. One bucket per failure
+
+Join the three result files by question id and assign every end-to-end failure
+with a rule in code:
+
+| Gold chunk in context? | What the model did | Bucket |
+|---|---|---|
+| no, and not in the candidates | anything wrong | retrieval: recall |
+| no, but in the candidates | anything wrong | retrieval: ordering |
+| yes | declined | generation: false refusal |
+| yes | wrong value | generation: wrong answer |
+| yes | unparseable | generation: format |
+
+The counts must add up to the number of failures. "Other" is allowed only if
+you then open it and name what is inside, as node 2.5 (Error analysis) insisted.
+
+For the 12 unanswerable questions there is one bucket, *answered anyway*. Keep
+it out of the table above. Its fix and the fix for false refusals pull in
+opposite directions, and one summed number hides the trade.
+
+### 6. Check the successes too
+
+Count the answers that were correct although the gold chunk was not in the
+context. Read each one. Either another chunk happened to contain the same
+number, or the model guessed, or it knew something from training. None of those
+will survive a policy change. A score that includes them is overstating the
+system.
+
+### 7. Add a judge where code cannot reach
+
+Your handbook answers are numbers, so a code grader decides correctness. One
+property still needs reading: is the `answer` sentence faithful to the cited
+chunk, or does it add claims the chunk does not make?
+
+Label 20 answers yourself, faithful or not. Run a model judge over the same 20
+using the method from node 2.3 (Using a model as a judge, and checking it):
+binary verdict, the answer and the chunk in view, a quote required. Record raw
+agreement and Cohen's kappa. If kappa is low, fix the judge's instructions
+before trusting it on the rest.
+
+### 8. Let the biggest bucket choose
+
+Make one change aimed at the largest bucket. A retrieval bucket means chunking,
+hybrid search, depth or a reranker, and re-running only step 2 tells you in a
+second whether it helped. A generation bucket means the prompt, the number of
+chunks or the model, and step 3 isolates it.
+
+Re-run everything and compare bucket by bucket. On 48 questions one question
+is 2.1 points; a change that moves two questions has not yet shown anything.
+
+Then wire steps 2 to 4 into the harness from node 2.4 (A regression harness)
+with separate thresholds for retrieval and generation, so that the next
+failure arrives already labelled.
+
+## What to report
+
+| Stage | Metric | Needs a model? |
+|---|---|---|
+| Retrieval | recall or hit rate at the candidate depth, and at 5 | no |
+| Retrieval | MRR | no |
+| Generation | accuracy with gold context forced | yes |
+| Generation | citation support, quote check | no |
+| Generation | faithfulness | yes, a calibrated judge |
+| Refusal | unanswerable declined; answerable declined | no |
+| End to end | accuracy, cost and latency per question | yes |
+
+Four of these seven never call a model. Run those on every change.
+
+## Common walls
+
+**Retrieval is 100% and you have nothing to bucket.** The handbook with section
+chunks is easy. Switch to the 60-word fixed chunks from node 3.2, where six
+facts were cut in half, and the retrieval bucket will fill.
+
+**The product r x g is far from the observed score.** Check that all three runs
+used the same questions and the same grader. Then look at step 6.
+
+**You have no passage labels on your own data.** Make them. For 50 questions,
+find the passage that answers each by hand. It is the golden set from node 2.1
+with one more column, and it is the only way to measure retrieval at all.
+
+**The judge agrees with you on 19 of 20.** Check how many of your 20 were
+unfaithful. If only one was, a judge that says "faithful" every time scores 19.
+That is what kappa is for.
+
+## Before you move on
+
+Every pipeline in this phase ran the same fixed steps in the same order:
+retrieve, maybe rerank, generate once. Phase 4 lets the model decide what to do
+next, starting with node 4.1 (Tool calling). Search becomes one of the tools it
+may call, and the two-stage evaluation habit from this node is what will keep
+that debuggable.
