@@ -14,7 +14,7 @@
     "seed": "tsx db/seed.ts",
     "validate:content": "tsx scripts/validate-content.ts",
     "check:links": "tsx scripts/check-links.ts",
-    "gen:datasets": "tsx scripts/gen-datasets.ts",
+    "gen:datasets": "tsx scripts/gen-datasets.ts && tsx scripts/gen-ai-datasets.ts",
     "check:seed-survival": "tsx scripts/check-seed-survival.ts",
     "scaffold:planned": "tsx scripts/scaffold-planned-nodes.ts",
     "check:gating": "cross-env NODE_OPTIONS=--conditions=react-server tsx scripts/check-gating.ts",

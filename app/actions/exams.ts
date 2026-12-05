@@ -10,6 +10,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { auth } from "@/lib/auth";
+import { ROADMAPS } from "@/lib/roadmaps";
 import { issueCertificate, startAttempt, submitAttempt } from "@/lib/exams";
 
 async function requireUser() {
@@ -45,7 +46,11 @@ export async function submitExam(
 export async function claimCertificate(formData: FormData) {
   const { userId, entryTrack, name } = await requireUser();
   const typed = String(formData.get("name") ?? "").trim();
-  const { id } = await issueCertificate(userId, entryTrack, typed || name);
+  // The form says which roadmap; eligibility is re-derived for that roadmap
+  // on the server, so a forged value earns nothing.
+  const roadmap = ROADMAPS.find((r) => r.id === formData.get("roadmap"));
+  if (!roadmap) throw new Error("Unknown roadmap");
+  const { id } = await issueCertificate(userId, entryTrack, typed || name, roadmap.id);
   revalidatePath("/profile");
   redirect(`/certificate/${id}`);
 }

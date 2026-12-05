@@ -246,10 +246,11 @@ URLs and Phase 5 unchanged.
 
 AI Engineering is for software developers with no ML background and goes deeper
 than ML Phase 5: how models behave, prompting as engineering, evals, retrieval,
-tools and agents, model choice and fine-tuning, production, capstone. It ships
-first as an outline of 40 planned nodes under `content/ai/`. Nodes are written,
-and its exams added, only after the outline is approved. The non-negotiables in
-section 2 apply to it unchanged.
+tools and agents, model choice and fine-tuning, production, capstone. It was
+outlined as 40 planned nodes, approved, then written in full with seven phase
+exams, a final and its own certificate. The non-negotiables in section 2 apply
+to it unchanged; because model output is not reproducible, its checkpoints lean
+on generated fixtures (`scripts/gen-ai-datasets.ts`) whose true numbers are known.
 
 ## 8. Risks
 

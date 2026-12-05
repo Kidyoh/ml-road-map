@@ -34,7 +34,12 @@ import {
 import type { ExamAnswer } from "@/lib/exam-schema";
 import { isGuestUser } from "@/lib/guest";
 import { buildGraph, type EntryTrack, type Graph } from "@/lib/progress";
-import { DEFAULT_ROADMAP_ID } from "@/lib/roadmaps";
+import {
+  DEFAULT_ROADMAP_ID,
+  ROADMAPS,
+  type Roadmap,
+  type RoadmapId,
+} from "@/lib/roadmaps";
 import { emitStruggle } from "@/lib/struggle";
 
 type AttemptRow = typeof examAttempts.$inferSelect;
@@ -421,11 +426,14 @@ function newCertificateId(): string {
   return [...randomBytes(16)].map((b) => alphabet[b % alphabet.length]).join("");
 }
 
-export async function loadCertificateForUser(userId: string) {
+export async function loadCertificateForUser(
+  userId: string,
+  roadmapId: RoadmapId = DEFAULT_ROADMAP_ID,
+) {
   const [row] = await db
     .select()
     .from(certificates)
-    .where(eq(certificates.userId, userId))
+    .where(and(eq(certificates.userId, userId), eq(certificates.roadmap, roadmapId)))
     .limit(1);
   return row ?? null;
 }
@@ -438,11 +446,12 @@ export async function issueCertificate(
   userId: string,
   entryTrack: EntryTrack | null,
   name: string,
+  roadmapId: RoadmapId = DEFAULT_ROADMAP_ID,
 ): Promise<{ id: string }> {
-  const existing = await loadCertificateForUser(userId);
+  const existing = await loadCertificateForUser(userId, roadmapId);
   if (existing) return { id: existing.id };
 
-  const graph = await buildGraph(userId, entryTrack);
+  const graph = await buildGraph(userId, entryTrack, new Date(), roadmapId);
   const status = certificateStatus(graph, userId);
   if (!status.eligible) {
     throw new ExamError(`Not eligible yet: ${status.missing.join(" ")}`);
@@ -455,18 +464,19 @@ export async function issueCertificate(
 
   const [created] = await db
     .insert(certificates)
-    .values({ id: newCertificateId(), userId, name: printed })
-    .onConflictDoNothing({ target: certificates.userId })
+    .values({ id: newCertificateId(), userId, roadmap: roadmapId, name: printed })
+    .onConflictDoNothing({ target: [certificates.userId, certificates.roadmap] })
     .returning({ id: certificates.id });
 
   if (created) return created;
-  const raced = await loadCertificateForUser(userId);
+  const raced = await loadCertificateForUser(userId, roadmapId);
   if (!raced) throw new ExamError("Could not issue the certificate.");
   return { id: raced.id };
 }
 
 export type CertificateView = {
   id: string;
+  roadmap: Roadmap;
   name: string;
   issuedAt: Date;
   /** Best passing score per exam, phase exams first. */
@@ -499,13 +509,15 @@ export async function loadCertificate(id: string): Promise<CertificateView | nul
 
   const passByExam = new Map(passes.map((p) => [p.examId, p]));
 
+  const roadmap = ROADMAPS.find((r) => r.id === cert.roadmap);
+  if (!roadmap) return null;
+
   return {
     id: cert.id,
+    roadmap,
     name: cert.name,
     issuedAt: cert.issuedAt,
-    // The certificate is the first roadmap's. Another roadmap gets its own
-    // when it has a final exam and a capstone to earn it with.
-    exams: examsOf(exams, DEFAULT_ROADMAP_ID).flatMap((exam) => {
+    exams: examsOf(exams, roadmap.id).flatMap((exam) => {
       const pass = passByExam.get(exam.id);
       if (!pass || pass.correct === null || !pass.submittedAt) return [];
       return [

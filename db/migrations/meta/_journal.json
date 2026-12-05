@@ -43,6 +43,13 @@
       "when": 1796499690662,
       "tag": "0005_first_nuke",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796500606135,
+      "tag": "0006_heavy_paibok",
+      "breakpoints": true
     }
   ]
 }

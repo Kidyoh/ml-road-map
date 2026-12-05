@@ -454,16 +454,21 @@ export const examAttempts = pgTable(
  * state it is stored. Eligibility is still derived (final exam passed and the
  * capstone passed) at the moment of issue; the row records that it was.
  */
-export const certificates = pgTable("certificates", {
-  /** Random and unguessable - it is the public, shareable URL. */
-  id: text("id").primaryKey(),
-  userId: text("user_id")
-    .notNull()
-    .unique()
-    .references(() => users.id, { onDelete: "cascade" }),
-  /** The name as the learner wants it printed, fixed at issue. */
-  name: text("name").notNull(),
-  issuedAt: timestamp("issued_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+export const certificates = pgTable(
+  "certificates",
+  {
+    /** Random and unguessable - it is the public, shareable URL. */
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Which roadmap was completed. One certificate per learner per roadmap. */
+    roadmap: text("roadmap").notNull().default("ml"),
+    /** The name as the learner wants it printed, fixed at issue. */
+    name: text("name").notNull(),
+    issuedAt: timestamp("issued_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [uniqueIndex("certificates_user_roadmap_idx").on(t.userId, t.roadmap)],
+);

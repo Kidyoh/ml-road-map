@@ -78,10 +78,17 @@ belongs to, and `buildGraph` takes a roadmap id. The prefix is plumbing - the
 learner sees `2.3`, and filenames use the local id (`content/ai/phase-2/2.3-slug.mdx`).
 Slugs are unique across all roadmaps because `/node/{slug}` is one namespace.
 
-AI Engineering is currently an **outline**: 40 `status: planned` nodes with a
-title, goal, prerequisites and a proposed session and checkpoint in `notes`. It
-has no exams yet, so nothing gates and nothing can be passed. Entry tracks and
-the certificate belong to the Machine Learning roadmap only.
+Both roadmaps are fully written: 40 published nodes, seven phase exams and a
+final each. A learner can earn one certificate per roadmap (`certificates.roadmap`).
+Entry tracks belong to the Machine Learning roadmap only.
+
+AI Engineering's fixtures live in `public/datasets/ai/` and come from
+`scripts/gen-ai-datasets.ts` (run by `pnpm gen:datasets`). They are all about one
+invented company, so that checkpoints can state exact numbers even though a
+model's output is not reproducible: labelled tickets, a logged-call file with a
+fictional price sheet, a handbook corpus with gold answers, retrieval runs with
+exact metrics, eval and judge results, an orders file with agent tasks, and a
+set of prompt-injection attacks.
 
 ## Setup
 

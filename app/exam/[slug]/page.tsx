@@ -159,7 +159,7 @@ export default async function ExamPage({ params }: PageProps<"/exam/[slug]">) {
                 <div className="flex flex-wrap gap-2">
                   {certificate?.eligible ? (
                     <Button asChild size="sm">
-                      <Link href="/profile#certificate">Claim your certificate</Link>
+                      <Link href={`/profile#certificate-${roadmap.id}`}>Claim your certificate</Link>
                     </Button>
                   ) : nextNode ? (
                     <Button asChild size="sm">

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { PrintButton } from "@/components/exam/print-button";
 import { loadCertificate } from "@/lib/exams";
+import type { RoadmapId } from "@/lib/roadmaps";
 
 export async function generateMetadata({ params }: PageProps<"/certificate/[id]">) {
   const { id } = await params;
@@ -10,12 +11,17 @@ export async function generateMetadata({ params }: PageProps<"/certificate/[id]"
   if (!cert) return {};
   return {
     title: `Certificate: ${cert.name}`,
-    description: `${cert.name} completed the ML Roadmap: seven phase exams, the final exam and the capstone.`,
+    description: `${cert.name} completed the ${cert.roadmap.name} roadmap: seven phase exams, the final exam and the capstone.`,
     // A certificate is shared by link, on purpose. It should not be something
     // a search engine surfaces for a person's name unasked.
     robots: { index: false, follow: false },
   };
 }
+
+const SUMMARY: Record<RoadmapId, string> = {
+  ml: "forty nodes from the tooling floor to a deployed system",
+  ai: "forty nodes from a first model call to an evaluated, deployed AI feature",
+};
 
 const day = (d: Date) =>
   d.toLocaleDateString("en-GB", {
@@ -62,9 +68,9 @@ export default async function CertificatePage({
             {cert.name}
           </h1>
           <p className="text-muted-foreground mx-auto max-w-md text-sm leading-relaxed text-pretty">
-            completed the ML Roadmap: forty nodes from the tooling floor to a
-            deployed system, an exam at the end of every phase, a comprehensive
-            final exam and the capstone project.
+            completed the {cert.roadmap.name} roadmap, {SUMMARY[cert.roadmap.id]}:
+            an exam at the end of every phase, a comprehensive final exam and
+            the capstone project.
           </p>
         </div>
 

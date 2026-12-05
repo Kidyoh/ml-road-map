@@ -1,0 +1,60 @@
+{"id":"Q-01","question":"Within how many working days does every incident get a written review?","answerable":true,"gold_doc":"on-call","gold_section":4,"answer":"3"}
+{"id":"Q-02","question":"What is the largest refund, in dollars, a support agent can approve without a manager?","answerable":true,"gold_doc":"refunds","gold_section":2,"answer":"250"}
+{"id":"Q-03","question":"Within how many days of being incurred must expenses be submitted?","answerable":true,"gold_doc":"expenses","gold_section":4,"answer":"30"}
+{"id":"Q-04","question":"How many weeks of parental leave are given at full pay?","answerable":true,"gold_doc":"leave","gold_section":3,"answer":"18"}
+{"id":"Q-05","question":"What is the price of the Studio plan per seat?","answerable":false,"gold_doc":null,"gold_section":null,"answer":null}
+{"id":"Q-06","question":"Before what hour (24-hour clock, warehouse time) must an order be placed to be dispatched the same day?","answerable":true,"gold_doc":"shipping","gold_section":3,"answer":"14"}
+{"id":"Q-07","question":"Within how many working hours do normal-priority tickets receive a first response?","answerable":true,"gold_doc":"support-hours","gold_section":2,"answer":"24"}
+{"id":"Q-08","question":"How long is the probation period for new staff?","answerable":false,"gold_doc":null,"gold_section":null,"answer":null}
+{"id":"Q-09","question":"How many weeks long is the mobile release train?","answerable":true,"gold_doc":"release","gold_section":1,"answer":"2"}
+{"id":"Q-10","question":"Within how many days of delivery can a customer request a full refund?","answerable":true,"gold_doc":"refunds","gold_section":1,"answer":"14"}
+{"id":"Q-11","question":"What is the minimum number of engineers on each on-call rota?","answerable":true,"gold_doc":"on-call","gold_section":2,"answer":"7"}
+{"id":"Q-12","question":"How many days of notice does leave of more than a week need?","answerable":true,"gold_doc":"leave","gold_section":4,"answer":"14"}
+{"id":"Q-13","question":"Within how many business days does an approved refund reach the customer's card?","answerable":true,"gold_doc":"refunds","gold_section":4,"answer":"3"}
+{"id":"Q-14","question":"For how many days do deleted notes stay recoverable?","answerable":true,"gold_doc":"data-retention","gold_section":1,"answer":"45"}
+{"id":"Q-15","question":"How many dollars per month does the Solo plan cost?","answerable":true,"gold_doc":"plans","gold_section":1,"answer":"8"}
+{"id":"Q-16","question":"For how many days are encrypted backups retained?","answerable":true,"gold_doc":"data-retention","gold_section":3,"answer":"35"}
+{"id":"Q-17","question":"How many gigabytes of storage does the base Quill Tab 2 have?","answerable":true,"gold_doc":"tablet-specs","gold_section":4,"answer":"64"}
+{"id":"Q-18","question":"For how many hours does the canary run before the release widens?","answerable":true,"gold_doc":"release","gold_section":3,"answer":"36"}
+{"id":"Q-19","question":"What is the diagonal size, in inches, of the Quill Tab 2 display?","answerable":true,"gold_doc":"tablet-specs","gold_section":1,"answer":"11.4"}
+{"id":"Q-20","question":"Up to how many dollars per night are hotel rooms reimbursed?","answerable":true,"gold_doc":"expenses","gold_section":3,"answer":"160"}
+{"id":"Q-21","question":"How many dollars do engineers receive for each week on call?","answerable":true,"gold_doc":"on-call","gold_section":3,"answer":"400"}
+{"id":"Q-22","question":"After how many hours do staff sessions on internal tools expire?","answerable":true,"gold_doc":"security","gold_section":4,"answer":"12"}
+{"id":"Q-23","question":"For how many days are access logs kept?","answerable":true,"gold_doc":"data-retention","gold_section":2,"answer":"90"}
+{"id":"Q-24","question":"How many days of sick leave do staff receive?","answerable":false,"gold_doc":null,"gold_section":null,"answer":null}
+{"id":"Q-25","question":"How many months is the tablet warranty against manufacturing defects?","answerable":true,"gold_doc":"warranty","gold_section":1,"answer":"24"}
+{"id":"Q-26","question":"Within how many days of disclosure must critical vulnerabilities be patched?","answerable":true,"gold_doc":"security","gold_section":2,"answer":"7"}
+{"id":"Q-27","question":"What restocking fee, in percent, applies to opened tablets returned without a fault?","answerable":true,"gold_doc":"refunds","gold_section":3,"answer":"12"}
+{"id":"Q-28","question":"Within how many minutes must a rollback be possible?","answerable":true,"gold_doc":"release","gold_section":4,"answer":"15"}
+{"id":"Q-29","question":"Above how many seats must a workspace move to the Studio plan?","answerable":true,"gold_doc":"plans","gold_section":4,"answer":"100"}
+{"id":"Q-30","question":"What is the per-kilometre mileage rate for travel by car?","answerable":false,"gold_doc":null,"gold_section":null,"answer":null}
+{"id":"Q-31","question":"Which courier delivers Quillhaven orders in Canada?","answerable":false,"gold_doc":null,"gold_section":null,"answer":null}
+{"id":"Q-32","question":"What is the daily meal allowance when travelling, in dollars?","answerable":true,"gold_doc":"expenses","gold_section":1,"answer":"50"}
+{"id":"Q-33","question":"How many grams does the Quill Tab 2 weigh without a case?","answerable":true,"gold_doc":"tablet-specs","gold_section":2,"answer":"385"}
+{"id":"Q-34","question":"Above what order value, in dollars, is shipping free within the home market?","answerable":true,"gold_doc":"shipping","gold_section":1,"answer":"90"}
+{"id":"Q-35","question":"Every how many days are production credentials rotated?","answerable":true,"gold_doc":"security","gold_section":1,"answer":"60"}
+{"id":"Q-36","question":"About how many weeks of typical use does a full charge of the Quill Tab 2 last?","answerable":true,"gold_doc":"tablet-specs","gold_section":3,"answer":"4"}
+{"id":"Q-37","question":"What is the support team's customer satisfaction target, in percent?","answerable":true,"gold_doc":"support-hours","gold_section":4,"answer":"91"}
+{"id":"Q-38","question":"Within how many hours do urgent tickets receive a first response?","answerable":true,"gold_doc":"support-hours","gold_section":1,"answer":"1"}
+{"id":"Q-39","question":"What colour options does the Quill Slate come in?","answerable":false,"gold_doc":null,"gold_section":null,"answer":null}
+{"id":"Q-40","question":"How many employees does Quillhaven have?","answerable":false,"gold_doc":null,"gold_section":null,"answer":null}
+{"id":"Q-41","question":"To how many countries does Quillhaven ship hardware?","answerable":true,"gold_doc":"shipping","gold_section":4,"answer":"38"}
+{"id":"Q-42","question":"How many business days does standard delivery to European addresses take?","answerable":true,"gold_doc":"shipping","gold_section":2,"answer":"4"}
+{"id":"Q-43","question":"To what percent of users does a release first go?","answerable":true,"gold_doc":"release","gold_section":2,"answer":"10"}
+{"id":"Q-44","question":"How many unused leave days may be carried into the next year?","answerable":true,"gold_doc":"leave","gold_section":2,"answer":"5"}
+{"id":"Q-45","question":"In how many languages is support offered?","answerable":true,"gold_doc":"support-hours","gold_section":3,"answer":"7"}
+{"id":"Q-46","question":"For how many months are batteries covered?","answerable":true,"gold_doc":"warranty","gold_section":2,"answer":"12"}
+{"id":"Q-47","question":"What is the screen resolution of the Quill Tab Mini?","answerable":false,"gold_doc":null,"gold_section":null,"answer":null}
+{"id":"Q-48","question":"Above what amount, in dollars, is a receipt required for an expense?","answerable":true,"gold_doc":"expenses","gold_section":2,"answer":"20"}
+{"id":"Q-49","question":"What is the trade-in value of an original Quill Tab?","answerable":false,"gold_doc":null,"gold_section":null,"answer":null}
+{"id":"Q-50","question":"What is the maximum bug bounty payout, in dollars?","answerable":true,"gold_doc":"security","gold_section":3,"answer":"2500"}
+{"id":"Q-51","question":"What is the salary band for a senior engineer at Quillhaven?","answerable":false,"gold_doc":null,"gold_section":null,"answer":null}
+{"id":"Q-52","question":"Within how many charge cycles must a battery fall below 80 percent capacity to count as faulty?","answerable":true,"gold_doc":"warranty","gold_section":3,"answer":"800"}
+{"id":"Q-53","question":"By what percent does paying annually reduce the price of a plan?","answerable":true,"gold_doc":"plans","gold_section":3,"answer":"25"}
+{"id":"Q-54","question":"Within how many hours of a request is a full data export delivered?","answerable":true,"gold_doc":"data-retention","gold_section":4,"answer":"48"}
+{"id":"Q-55","question":"How many days of annual leave do full-time staff receive?","answerable":true,"gold_doc":"leave","gold_section":1,"answer":"26"}
+{"id":"Q-56","question":"Which cloud provider hosts Quillhaven's production systems?","answerable":false,"gold_doc":null,"gold_section":null,"answer":null}
+{"id":"Q-57","question":"Who is the head of the support team?","answerable":false,"gold_doc":null,"gold_section":null,"answer":null}
+{"id":"Q-58","question":"How many dollars per seat per month does the Team plan cost?","answerable":true,"gold_doc":"plans","gold_section":2,"answer":"11"}
+{"id":"Q-59","question":"Within how many minutes must a page be acknowledged?","answerable":true,"gold_doc":"on-call","gold_section":1,"answer":"15"}
+{"id":"Q-60","question":"Within how many business days of the faulty unit arriving is a warranty replacement dispatched?","answerable":true,"gold_doc":"warranty","gold_section":4,"answer":"10"}

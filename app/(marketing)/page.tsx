@@ -59,8 +59,8 @@ export default async function LandingPage() {
       </header>
 
       <p className="text-muted-foreground max-w-prose leading-relaxed">
-        Two roadmaps, built the same way. Machine Learning is forty nodes
-        across eight phases; AI Engineering is being outlined now. Each node gives you a goal, two
+        Two roadmaps, built the same way: Machine Learning and AI Engineering,
+        forty nodes across eight phases each. Each node gives you a goal, two
         resources, a coding session, and a checklist you can genuinely fail.
         Nodes unlock when their prerequisites are passed &mdash; locked ones stay
         visible, so you can always see the shape of the road ahead. Every phase
@@ -111,11 +111,6 @@ export default async function LandingPage() {
           >
             <span className="flex items-center justify-between gap-2">
               <span className="font-medium">{roadmap.name}</span>
-              {roadmap.id === "ml" ? null : (
-                <span className="text-muted-foreground rounded border border-dashed px-1.5 py-0.5 text-[0.7rem]">
-                  outline
-                </span>
-              )}
             </span>
             <span className="text-muted-foreground text-sm leading-relaxed">
               {roadmap.tagline}
@@ -145,8 +140,7 @@ export default async function LandingPage() {
       </section>
 
       <p className="text-muted-foreground border-t pt-6 text-xs">
-        All forty Machine Learning nodes are written; AI Engineering is an
-        outline, with titles, goals and prerequisites only. Nothing here has been through a pilot yet,
+        Both roadmaps are fully written. Nothing here has been through a pilot yet,
         so expect rough edges &mdash; and if a checklist item is wrong, that is
         a bug worth reporting.
       </p>
