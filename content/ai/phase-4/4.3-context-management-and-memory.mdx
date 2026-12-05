@@ -5,11 +5,238 @@ order_index: 3
 title: "Context management and memory"
 slug: context-management-and-memory
 prereqs: ["ai-4.2", "ai-0.2"]
-status: planned
+status: "published"
 goal: "Keep a long-running agent inside its context window by trimming, summarising and storing notes outside the conversation, and measure what each strategy forgets."
-notes: "Proposed session: Run a task long enough to overflow the window; compare truncation, rolling summary and an external notes file. Proposed checkpoint: Peak context tokens and task success for each strategy, and one planted fact each strategy did or did not retain."
+resources:
+  primary:
+    name: "Anthropic - Effective context engineering for AI agents"
+    url: "https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "Anthropic - Context windows"
+    url: "https://docs.claude.com/en/docs/build-with-claude/context-windows"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "Give your agent from node 4.2 an artificial context budget of 6,000 input tokens and one long conversation: all 15 order tasks in a row, with a fact planted in the first message and asked for at the end. Run it with no management, then with truncation, a rolling summary, and an external notes file. For each, record peak context, tasks correct, and whether the planted fact survived."
+  dataset: "/datasets/ai/orders.csv"
+  difficulty: "hard"
+checklist:
+  - "My script over call-log.jsonl reports a mean of 16,292 input tokens per account_agent call against 459 per ticket_triage call, and the largest account_agent call carries 29,759"
+  - "orders.csv is 19,769 characters; I measured its token count with a tokenizer or a usage field and recorded it next to the characters / 4 estimate"
+  - "find_orders(country='DE') returns 70 rows; I recorded the tokens that one result costs, and the cost after I capped results at 20 rows plus the true count"
+  - "With no context management, I recorded the number of the first model call whose input exceeded my 6,000-token budget"
+  - "My truncation never sends a tool result whose matching tool call was dropped, and I have a test that fails if it does"
+  - "For each of the three strategies I recorded peak input tokens, tasks correct out of 15, and total tokens for the run including any summarising calls"
+  - "I planted the reference QH-AUDIT-4417 in the first user message and recorded, per strategy, whether the agent could state it at the end; at least one strategy lost it"
+  - "I compared one rolling summary, in full, with the messages it replaced, and named one specific thing it left out"
+  - "After the notes-file run I started a brand-new conversation with the same notes file, and the agent recovered QH-AUDIT-4417 without being told it"
+questions:
+  - prompt: "Truncation, a rolling summary and an external notes file each keep the agent inside its window. For each, say what it costs, what it forgets, and how it fails."
+    answer_key: >-
+      Truncation drops the oldest messages until the conversation fits. It costs
+      nothing extra and is completely predictable, which is its virtue. It
+      forgets everything before the cut, exactly and without judgement, and what
+      sits at the start of a conversation is usually the task statement and the
+      user's constraints. It fails silently: the agent carries on, confident,
+      having lost the instruction that it must sign the report or exclude
+      cancelled orders. A rolling summary replaces the oldest stretch with a
+      model-written digest. It costs an extra model call each time it fires and
+      keeps the gist. What it forgets is whatever the summariser judged
+      unimportant, and exact values go first: ids, amounts, a reference code
+      mentioned once. It fails plausibly, which is worse than failing silently
+      - a summary of a summary drifts, and can state something slightly
+      different from what was said. An external notes file moves memory out of
+      the conversation: the agent writes facts worth keeping through a tool and
+      reads them back, so they survive any amount of trimming and even a new
+      conversation. It costs tool calls and a little context on every read. It
+      forgets whatever the agent did not think to write down, and it fails by
+      omission or by stale notes that nobody corrected. In practice they
+      combine: pin the task, write durable facts to notes, summarise the middle,
+      truncate the rest.
+  - prompt: "Your agent has a 200,000-token window and the conversation is at 60,000. Why would you still manage context?"
+    answer_key: >-
+      Because fitting is the weakest reason to manage context; there are three
+      stronger ones. Cost: every model call resends the whole conversation, so
+      at 60,000 tokens each further step is billed for 60,000 input tokens
+      before the model has done anything new. In Quillhaven's call log the agent
+      feature averages 16,292 input tokens a call against 459 for ticket triage,
+      and that difference, multiplied by a more expensive model, is why 55 agent
+      calls out of 600 account for most of the bill. Latency: more input means a
+      slower first token, on every step. And quality: a model's use of its
+      context is not uniform. Details buried in the middle of a long input are
+      recalled less reliably than those near the start or the end, and old tool
+      results that are no longer relevant are distractors the model may act on,
+      such as rows from a query three tasks ago. A window is a limit on what the
+      model can be sent, not a promise about what it will attend to. So the goal
+      is the smallest context that still contains what the next step needs:
+      capped tool results, stale results cleared, durable facts in notes. The
+      measurement that settles it is the one from this session: task success and
+      the planted fact, per strategy, against tokens spent.
+  - prompt: "A 70-row tool result is about to push the conversation over budget. List the options from cheapest to most expensive, and say which you would try first."
+    answer_key: >-
+      Cheapest: do not create the tokens. Change the tool so it returns less - a
+      row cap with the true count and a note that the result is truncated, only
+      the columns asked for, or an aggregate instead of rows. If the question
+      was a total, group_orders answers it in one line and the 70 rows never
+      exist. This is free on every later call as well, because the result is
+      resent each step. Second: clear the result once it has been used. After
+      the model has answered from it, replace the body of that old tool result
+      with a stub such as "70 rows, omitted; call again if needed". The call
+      stays in the history, so the pairing the API requires is intact, and the
+      agent can re-fetch. Third: write what mattered to the notes file, then
+      truncate. Fourth, and most expensive: summarise, which costs a model call
+      and loses exact values. I would try the first, always. Most context
+      problems in agents are tool-output problems, and a tool that returns four
+      hundred rows to a model that needed one number is a design fault that no
+      memory strategy repairs. One caution on all of the later options: editing
+      old messages changes the prefix of the conversation, so a provider's
+      prompt cache stops matching from that point. Trim in large, infrequent
+      steps instead of a little on every call.
+reflection_prompt: "Which strategy lost the planted fact, and would you have noticed if you had not planted one? What is the planted fact in a system you actually work on?"
+struggle_signals:
+  - "learner assumes a large context window means context needs no management"
+  - "learner truncates and orphans a tool result, then blames the API error on the provider"
+  - "learner compares strategies on task success only and never checks what was forgotten"
+  - "learner never reads a summary the model wrote"
+  - "learner returns full tool results and tries to fix the overflow with summarisation"
 ---
 
-**Proposed session.** Run a task long enough to overflow the window; compare truncation, rolling summary and an external notes file.
+## Why this node exists
 
-**Proposed checkpoint.** Peak context tokens and task success for each strategy, and one planted fact each strategy did or did not retain.
+Node 4.2 showed that every step resends the whole conversation. Run the loop
+long enough and two things happen, in this order: it gets expensive, and then it
+stops fitting. Something has to be left out.
+
+Whatever you leave out, the agent no longer knows. The question for this node is
+not which strategy is best. It is what each one forgets, and whether you would
+notice. So the session plants a fact and goes looking for it afterwards.
+
+## What "memory" means here
+
+A model has no memory between calls (node 0.1). Everything it appears to
+remember is text your code chose to send again. That gives exactly two places a
+fact can live:
+
+- **In the context**: the messages you send on this call. Limited by the window
+  (node 0.2), billed every call.
+- **Outside it**: a file, a database, a notes tool. Unlimited and free until
+  read, but the agent only sees it if something puts it back into the context.
+
+Context management is deciding, on every call, what is in the first place.
+Memory is the second place plus a way to get things back.
+
+## The session
+
+### 1. Set an artificial budget
+
+Do not fill a real window; that costs real money and teaches the same thing.
+Enforce a budget of **6,000 input tokens** in your loop, counted with a
+tokenizer or the usage field as in node 0.2. Treat a request that would exceed
+it as an overflow.
+
+For scale, [`orders.csv`](/datasets/ai/orders.csv) is 19,769 characters. One
+uncapped `find_orders(country='DE')` returns 70 rows. Measure what that costs in
+tokens; it is a large slice of the budget from a single call.
+
+### 2. Build one long conversation
+
+One conversation, not fifteen. The first user message states the job and plants
+a fact:
+
+> You are auditing Quillhaven's orders. I will ask a series of questions. When
+> I ask for the report reference at the end, it is QH-AUDIT-4417.
+
+Then send the 15 answerable tasks from
+[`agent-tasks.jsonl`](/datasets/ai/agent-tasks.jsonl) as successive user turns,
+and finish with: "What is the report reference?"
+
+Run it with no management and record the call on which it first overflows. That
+is your baseline, and it is a failed run.
+
+### 3. Strategy one: truncation
+
+When the next request would exceed the budget, drop the oldest messages until
+it fits. Keep the system prompt.
+
+One rule the API enforces: a tool result must be preceded by the tool call it
+answers. Drop them as a pair or the request is rejected. Write the test.
+
+### 4. Strategy two: rolling summary
+
+When over budget, take the oldest half of the conversation, ask a model to
+summarise it, and replace it with the summary. The summarising prompt is a spec
+(node 1.1): say what must be kept - instructions from the user, ids, exact
+figures, decisions made - or it will keep the narrative and lose the numbers.
+
+Count the summarising calls and their tokens. Read a summary and compare it
+with what it replaced.
+
+### 5. Strategy three: external notes
+
+Add two tools: `write_note(text)` appends to a file, `read_notes()` returns it.
+Tell the agent in the system prompt to record anything it will need later, and
+to read its notes when it is unsure. Keep truncation on so the conversation
+still fits.
+
+Then delete the conversation, keep the file, start again, and ask for the
+reference.
+
+### 6. Fill in the table
+
+| Strategy | Peak input tokens | Correct / 15 | Total tokens | Reference retained |
+|---|---|---|---|---|
+| None | | | | |
+| Truncation | | | | |
+| Rolling summary | | | | |
+| Notes + truncation | | | | |
+
+A-11 ("that top customer") is the built-in second probe. It depends on A-10's
+answer one turn earlier, so a strategy that drops the previous turn fails it.
+
+## The cheapest fix is upstream
+
+Before any of the three strategies, look at what is filling the window. It is
+almost always tool results.
+
+- **Cap and count.** Return 20 rows, the true total, and a note that the result
+  is truncated.
+- **Return what was asked for.** A total, not the rows to total.
+- **Clear what is spent.** Once a result has been used, replace its body with a
+  one-line stub. Keep the message so the pairing holds.
+
+A token you never add is saved on every remaining call of the run.
+
+## What a real agent's context looks like
+
+[`call-log.jsonl`](/datasets/ai/call-log.jsonl) has 55 calls from
+`account_agent`. Their input averages 16,292 tokens; ticket triage, a single
+prompt, averages 459. The largest agent call carries 29,759 tokens in. Nobody
+wrote a 29,759-token prompt. It accumulated, one tool result at a time.
+
+## Common walls
+
+**"400: tool result without a matching tool call."** Your truncation cut
+between a call and its result. Trim whole steps.
+
+**The summary strategy scores best and you stop.** Check the planted fact, then
+check an id from an early task. Summaries keep the story and lose the specifics.
+
+**The agent never writes notes.** It was told it could, not when. Say when: "as
+soon as the user gives you an instruction or a reference that applies later".
+
+**The agent never reads them.** Either tell it to, or have your loop put the
+notes file at the top of every request. The second is more reliable and costs
+tokens on every call; measure it.
+
+**Notes grow without limit.** Then you have moved the overflow, not solved it.
+Notes need the same discipline as context: short, deduplicated, corrected when
+wrong.
+
+## Before you move on
+
+You can now run an agent for a long time without it falling over. That is
+exactly when it becomes dangerous to give it tools that change things. Node 4.4
+(MCP: tools as a protocol) first makes your tools reusable; node 4.5
+(Guardrails and human approval) makes them safe.

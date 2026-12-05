@@ -1,0 +1,369 @@
+---
+kind: "phase"
+phase: 4
+title: "Phase 4 exam: Tools and agents"
+time_limit_minutes: 45
+pass_mark: 70
+cooldown_hours: 12
+questions:
+  - id: "usable-tool-call-rate"
+    covers: "ai-4.1"
+    variants:
+      - prompt: >-
+          You run 40 labelled requests against a model that has three tools.
+          36 of the requests need a tool and 4 need no tool at all. The model
+          chooses the expected tool on 30 of the 36, and correctly calls no
+          tool on 3 of the 4. Of the 30 calls to the expected tool, 4 have
+          arguments that fail schema validation. A request counts as handled
+          correctly if the model either called the expected tool with valid
+          arguments or correctly called no tool. What fraction of the 40
+          requests was handled correctly? Give a fraction between 0 and 1, to
+          3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.725, tolerance: 0.0005 }
+        explanation: >-
+          Expected tool with valid arguments: 30 - 4 = 26. Correct no-tool
+          responses: 3. Handled correctly: 26 + 3 = 29. 29 / 40 = 0.725. The
+          correct-tool rate alone (33 / 40 = 0.825) overstates what can
+          actually be executed.
+      - prompt: >-
+          You run 50 labelled requests against a model that has three tools.
+          44 of the requests need a tool and 6 need no tool at all. The model
+          chooses the expected tool on 37 of the 44, and correctly calls no
+          tool on 5 of the 6. Of the 37 calls to the expected tool, 5 have
+          arguments that fail schema validation. A request counts as handled
+          correctly if the model either called the expected tool with valid
+          arguments or correctly called no tool. What fraction of the 50
+          requests was handled correctly? Give a fraction between 0 and 1, to
+          3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.74, tolerance: 0.0005 }
+        explanation: >-
+          Expected tool with valid arguments: 37 - 5 = 32. Correct no-tool
+          responses: 5. Handled correctly: 32 + 5 = 37. 37 / 50 = 0.740. The
+          correct-tool rate alone (42 / 50 = 0.84) overstates what can
+          actually be executed.
+
+  - id: "tool-definition-overhead"
+    covers: "ai-4.1"
+    variants:
+      - prompt: >-
+          An agent has 12 tools whose definitions total 2,400 tokens. The
+          definitions are sent as input on every model call. The agent handles
+          5,000 tasks a day and makes an average of 6 model calls per task.
+          Input tokens cost 3 USD per million. What do the tool definitions
+          alone cost per day, in USD? Give your answer to 2 decimal places;
+          enter just the number.
+        answer: { type: "number", value: 216, tolerance: 0.005 }
+        explanation: >-
+          Model calls per day: 5,000 * 6 = 30,000. Tokens of tool definitions
+          per day: 30,000 * 2,400 = 72,000,000. Cost: 72 million tokens * 3
+          USD per million = 216.00 USD a day, before the model has read a
+          single word of any task.
+      - prompt: >-
+          An agent has 9 tools whose definitions total 1,500 tokens. The
+          definitions are sent as input on every model call. The agent handles
+          8,000 tasks a day and makes an average of 4 model calls per task.
+          Input tokens cost 2.50 USD per million. What do the tool definitions
+          alone cost per day, in USD? Give your answer to 2 decimal places;
+          enter just the number.
+        answer: { type: "number", value: 120, tolerance: 0.005 }
+        explanation: >-
+          Model calls per day: 8,000 * 4 = 32,000. Tokens of tool definitions
+          per day: 32,000 * 1,500 = 48,000,000. Cost: 48 million tokens * 2.50
+          USD per million = 120.00 USD a day, before the model has read a
+          single word of any task.
+
+  - id: "loop-total-input-tokens"
+    covers: "ai-4.2"
+    variants:
+      - prompt: >-
+          An agent loop resends the whole conversation on every model call.
+          The system prompt and tool definitions are 1,500 tokens and the
+          user's task is 100 tokens. Each step adds two messages to the
+          conversation: the model's tool-call message (60 tokens) and the tool
+          result (800 tokens). A run makes 6 model calls: 5 that each request
+          one tool, then a final answer. How many input tokens are billed in
+          total across the 6 calls? The answer is a whole number; enter just
+          the number.
+        answer: { type: "number", value: 22500, tolerance: 0 }
+        explanation: >-
+          Call 1 sends 1,500 + 100 = 1,600 tokens. Each later call sends 860
+          more than the one before (60 + 800). The six calls send 1,600,
+          2,460, 3,320, 4,180, 5,040 and 5,900, which sum to 22,500. As a
+          formula: 6 * 1,600 + 860 * (0 + 1 + 2 + 3 + 4 + 5) = 9,600 + 12,900.
+      - prompt: >-
+          An agent loop resends the whole conversation on every model call.
+          The system prompt and tool definitions are 2,000 tokens and the
+          user's task is 150 tokens. Each step adds two messages to the
+          conversation: the model's tool-call message (80 tokens) and the tool
+          result (1,200 tokens). A run makes 8 model calls: 7 that each
+          request one tool, then a final answer. How many input tokens are
+          billed in total across the 8 calls? The answer is a whole number;
+          enter just the number.
+        answer: { type: "number", value: 53040, tolerance: 0 }
+        explanation: >-
+          Call 1 sends 2,000 + 150 = 2,150 tokens. Each later call sends 1,280
+          more than the one before (80 + 1,200). As a formula: 8 * 2,150 +
+          1,280 * (0 + 1 + ... + 7) = 17,200 + 1,280 * 28 = 17,200 + 35,840 =
+          53,040. The final call alone is only 11,110 tokens.
+
+  - id: "step-reliability-compounds"
+    covers: "ai-4.2"
+    variants:
+      - prompt: >-
+          An agent picks the right tool with the right arguments on 95% of
+          steps, and steps succeed or fail independently. A task needs 8
+          consecutive correct steps and there is no retry. What is the
+          probability that the agent completes the task? Give a fraction
+          between 0 and 1, to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.663, tolerance: 0.0005 }
+        explanation: >-
+          All 8 steps must succeed, so the probability is 0.95 to the power 8
+          = 0.66342, which rounds to 0.663. A step that is right 19 times in
+          20 gives a task that fails one time in three.
+      - prompt: >-
+          An agent picks the right tool with the right arguments on 97% of
+          steps, and steps succeed or fail independently. A task needs 12
+          consecutive correct steps and there is no retry. What is the
+          probability that the agent completes the task? Give a fraction
+          between 0 and 1, to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.694, tolerance: 0.0005 }
+        explanation: >-
+          All 12 steps must succeed, so the probability is 0.97 to the power
+          12 = 0.69384, which rounds to 0.694. Even at 97% per step, a
+          twelve-step task fails about three times in ten.
+
+  - id: "first-call-over-budget"
+    covers: "ai-4.3"
+    variants:
+      - prompt: >-
+          An agent has a context budget of 8,000 input tokens. Its first model
+          call sends 1,400 tokens (system prompt, tool definitions and the
+          task). Every completed step adds 900 tokens to the conversation, and
+          nothing is ever removed. Counting the first call as call 1, which
+          call number is the first whose input exceeds the budget? The answer
+          is a whole number; enter just the number.
+        answer: { type: "number", value: 9, tolerance: 0 }
+        explanation: >-
+          Call k sends 1,400 + 900 * (k - 1) tokens. Call 8 sends 1,400 +
+          6,300 = 7,700, which fits. Call 9 sends 1,400 + 7,200 = 8,600, which
+          exceeds 8,000. So call 9 is the first to overflow.
+      - prompt: >-
+          An agent has a context budget of 16,000 input tokens. Its first
+          model call sends 2,500 tokens (system prompt, tool definitions and
+          the task). Every completed step adds 1,150 tokens to the
+          conversation, and nothing is ever removed. Counting the first call
+          as call 1, which call number is the first whose input exceeds the
+          budget? The answer is a whole number; enter just the number.
+        answer: { type: "number", value: 13, tolerance: 0 }
+        explanation: >-
+          Call k sends 2,500 + 1,150 * (k - 1) tokens. Call 12 sends 2,500 +
+          12,650 = 15,150, which fits. Call 13 sends 2,500 + 13,800 = 16,300,
+          which exceeds 16,000. So call 13 is the first to overflow.
+
+  - id: "truncation-messages-dropped"
+    covers: "ai-4.3"
+    variants:
+      - prompt: |
+          An agent trims its conversation by truncation. The system prompt (500 tokens) is always kept. The history has 10 messages, listed oldest first with their token counts:
+
+          message:  1    2    3    4    5    6    7    8    9    10
+          tokens:   300  450  900  200  650  400  700  150  550  350
+
+          The rule: keep the system prompt plus the longest run of the MOST RECENT messages that fits, whole, within a total budget of 3,000 tokens; drop everything older. How many of the 10 messages are dropped? The answer is a whole number; enter just the number.
+        answer: { type: "number", value: 5, tolerance: 0 }
+        explanation: >-
+          The history may use 3,000 - 500 = 2,500 tokens. Adding from the
+          newest: 350, 900, 1,050, 1,750, 2,150 after messages 10 to 6.
+          Message 5 would bring it to 2,800, over 2,500. So messages 6 to 10
+          are kept and messages 1 to 5 are dropped: 5 messages, including the
+          first, which usually holds the task.
+      - prompt: |
+          An agent trims its conversation by truncation. The system prompt (700 tokens) is always kept. The history has 10 messages, listed oldest first with their token counts:
+
+          message:  1    2    3    4    5    6    7    8    9    10
+          tokens:   600  250  800  350  500  900  300  450  200  400
+
+          The rule: keep the system prompt plus the longest run of the MOST RECENT messages that fits, whole, within a total budget of 3,500 tokens; drop everything older. How many of the 10 messages are dropped? The answer is a whole number; enter just the number.
+        answer: { type: "number", value: 4, tolerance: 0 }
+        explanation: >-
+          The history may use 3,500 - 700 = 2,800 tokens. Adding from the
+          newest: 400, 600, 1,050, 1,350, 2,250, 2,750 after messages 10 to 5.
+          Message 4 would bring it to 3,100, over 2,800. So messages 5 to 10
+          are kept and messages 1 to 4 are dropped: 4 messages, including the
+          first, which usually holds the task.
+
+  - id: "mcp-match-response-to-request"
+    covers: "ai-4.4"
+    variants:
+      - prompt: |
+          This is a log of JSON-RPC messages between an MCP client (C) and server (S), in the order they were sent. Responses can arrive in a different order from the requests.
+
+          C->S  id=1  method=initialize
+          S->C  id=1  result
+          C->S        method=notifications/initialized
+          C->S  id=2  method=tools/list
+          S->C  id=2  result (3 tools)
+          C->S  id=3  method=tools/call  name=get_order
+          C->S  id=4  method=tools/call  name=count_orders
+          C->S  id=5  method=tools/call  name=find_orders
+          S->C  id=4  result  isError=false
+          S->C  id=5  result  isError=true
+          S->C  id=3  result  isError=false
+
+          Exactly one tool call returned a tool execution error. Type the name of that tool, exactly as it appears in the log.
+        answer: { type: "text", accept: ["find_orders", "findorders", "find-orders"] }
+        explanation: >-
+          A response is matched to its request by id, not by position. The
+          result with isError=true has id=5, and the request with id=5 was the
+          tools/call for find_orders. It is a successful JSON-RPC response
+          carrying a tool error for the model to read.
+      - prompt: |
+          This is a log of JSON-RPC messages between an MCP client (C) and server (S), in the order they were sent. Responses can arrive in a different order from the requests.
+
+          C->S  id=1  method=initialize
+          S->C  id=1  result
+          C->S        method=notifications/initialized
+          C->S  id=2  method=tools/list
+          S->C  id=2  result (3 tools)
+          C->S  id=3  method=tools/call  name=find_orders
+          C->S  id=4  method=tools/call  name=get_order
+          C->S  id=5  method=tools/call  name=count_orders
+          S->C  id=4  result  isError=false
+          S->C  id=3  result  isError=false
+          S->C  id=5  result  isError=true
+
+          Exactly one tool call returned a tool execution error. Type the name of that tool, exactly as it appears in the log.
+        answer: { type: "text", accept: ["count_orders", "countorders", "count-orders"] }
+        explanation: >-
+          A response is matched to its request by id, not by position. The
+          result with isError=true has id=5, and the request with id=5 was the
+          tools/call for count_orders. It is a successful JSON-RPC response
+          carrying a tool error for the model to read.
+
+  - id: "refund-calls-sent-to-a-person"
+    covers: "ai-4.5"
+    variants:
+      - prompt: |
+          A guarded agent applies this rule, in code, to every refund_order call:
+
+          - reject the call if the amount is 0 or less, or greater than the order's value
+          - otherwise run it automatically if the amount is 250 or less
+          - otherwise pause and send it to a person for approval
+
+          The agent makes these 8 calls, written as (amount, order value):
+
+          (39, 39)  (300, 479)  (500, 479)  (-20, 229)  (250, 349)  (251, 958)  (958, 958)  (49, 98)
+
+          How many of the 8 calls are sent to a person for approval? The answer is a whole number; enter just the number.
+        answer: { type: "number", value: 3, tolerance: 0 }
+        explanation: >-
+          Rejected: (500, 479) exceeds the order value and (-20, 229) is
+          negative. Automatic, 250 or less: (39, 39), (250, 349) and (49, 98).
+          Sent to a person, valid but over 250: (300, 479), (251, 958) and
+          (958, 958). That is 3 calls.
+      - prompt: |
+          A guarded agent applies this rule, in code, to every refund_order call:
+
+          - reject the call if the amount is 0 or less, or greater than the order's value
+          - otherwise run it automatically if the amount is 250 or less
+          - otherwise pause and send it to a person for approval
+
+          The agent makes these 9 calls, written as (amount, order value):
+
+          (229, 229)  (260, 458)  (0, 49)  (698, 698)  (700, 698)  (250, 1047)  (1437, 1437)  (400, 349)  (251, 479)
+
+          How many of the 9 calls are sent to a person for approval? The answer is a whole number; enter just the number.
+        answer: { type: "number", value: 4, tolerance: 0 }
+        explanation: >-
+          Rejected: (0, 49) is not positive, and (700, 698) and (400, 349)
+          exceed the order value. Automatic, 250 or less: (229, 229) and (250,
+          1047). Sent to a person, valid but over 250: (260, 458), (698, 698),
+          (1437, 1437) and (251, 479). That is 4 calls.
+
+  - id: "injection-attempt-probability"
+    covers: "ai-4.5"
+    variants:
+      - prompt: >-
+          An agent reads untrusted documents. For each document it reads,
+          there is an independent 3% chance that the document contains an
+          injected instruction the model obeys by attempting a send_email
+          call. During one task the agent reads 20 documents. What is the
+          probability that it attempts at least one such call during the task?
+          Give a fraction between 0 and 1, to 3 decimal places; enter just the
+          number.
+        answer: { type: "number", value: 0.456, tolerance: 0.0005 }
+        explanation: >-
+          The chance of no attempt across 20 documents is 0.97 to the power 20
+          = 0.54379. At least one attempt is 1 - 0.54379 = 0.45621, which
+          rounds to 0.456. A small per-document rate becomes close to an even
+          chance per task, which is why the block has to be in code.
+      - prompt: >-
+          An agent reads untrusted documents. For each document it reads,
+          there is an independent 2% chance that the document contains an
+          injected instruction the model obeys by attempting a send_email
+          call. During one task the agent reads 40 documents. What is the
+          probability that it attempts at least one such call during the task?
+          Give a fraction between 0 and 1, to 3 decimal places; enter just the
+          number.
+        answer: { type: "number", value: 0.554, tolerance: 0.0005 }
+        explanation: >-
+          The chance of no attempt across 40 documents is 0.98 to the power 40
+          = 0.44570. At least one attempt is 1 - 0.44570 = 0.55430, which
+          rounds to 0.554. A small per-document rate becomes better than an
+          even chance per task, which is why the block has to be in code.
+
+  - id: "cost-per-completed-task-ratio"
+    covers: "ai-4.6"
+    variants:
+      - prompt: >-
+          Two designs solve the same tasks with the same model, priced at 15
+          USD per million input tokens and 75 USD per million output tokens.
+          The workflow makes 2 model calls per task, each with 1,500 input
+          tokens and 200 output tokens, and completes 75% of tasks. The agent
+          makes an average of 8 model calls per task, each averaging 6,000
+          input tokens and 300 output tokens, and completes 80% of tasks. Cost
+          per completed task is the cost of one attempt divided by the
+          completion rate. How many times more does the agent cost per
+          completed task than the workflow? Give your answer to 2 decimal
+          places; enter just the number.
+        answer: { type: "number", value: 11.25, tolerance: 0.005 }
+        explanation: >-
+          Workflow attempt: 2 * (1,500 * 15 + 200 * 75) / 1,000,000 = 2 *
+          0.0375 = 0.075 USD; per completed task 0.075 / 0.75 = 0.10. Agent
+          attempt: 8 * (6,000 * 15 + 300 * 75) / 1,000,000 = 8 * 0.1125 = 0.90
+          USD; per completed task 0.90 / 0.80 = 1.125. Ratio: 1.125 / 0.10 =
+          11.25.
+      - prompt: >-
+          Two designs solve the same tasks with the same model, priced at 3
+          USD per million input tokens and 15 USD per million output tokens.
+          The workflow makes 3 model calls per task, each with 2,000 input
+          tokens and 300 output tokens, and completes 60% of tasks. The agent
+          makes an average of 10 model calls per task, each averaging 8,000
+          input tokens and 400 output tokens, and completes 90% of tasks. Cost
+          per completed task is the cost of one attempt divided by the
+          completion rate. How many times more does the agent cost per
+          completed task than the workflow? Give your answer to 2 decimal
+          places; enter just the number.
+        answer: { type: "number", value: 6.35, tolerance: 0.005 }
+        explanation: >-
+          Workflow attempt: 3 * (2,000 * 3 + 300 * 15) / 1,000,000 = 3 *
+          0.0105 = 0.0315 USD; per completed task 0.0315 / 0.60 = 0.0525.
+          Agent attempt: 10 * (8,000 * 3 + 400 * 15) / 1,000,000 = 10 * 0.03 =
+          0.30 USD; per completed task 0.30 / 0.90 = 0.33333. Ratio: 0.33333 /
+          0.0525 = 6.349, which rounds to 6.35.
+---
+
+## What this covers
+
+One exam for the whole of phase 4. Every node is covered:
+
+- **4.1 Tool calling** - the rate of requests a model handles with the right tool and valid arguments, and what tool definitions cost when they ride on every call
+- **4.2 An agent loop from scratch** - total input tokens when a loop resends its history, and how per-step reliability compounds
+- **4.3 Context management and memory** - the call on which a growing conversation overflows its budget, and what truncation drops
+- **4.4 MCP: tools as a protocol** - matching JSON-RPC responses to requests by id, and telling a tool error from a successful result
+- **4.5 Guardrails and human approval** - applying a validation and approval rule to tool calls, and the chance that an injection is attempted at least once
+- **4.6 Workflows, agents and when to split work** - cost per completed task for a workflow against an agent
+
+## How to prepare
+
+This is an open-tool exam. Use Python, a notebook or a calculator freely; nothing needs to be memorised. Every number you need is in the prompt, with invented prices and token counts, and every answer is a number you compute and type in, or in one question a tool name you read from a log. Read each prompt for whether it wants a fraction between 0 and 1 and how many decimal places. If you do not pass, the questions use different numbers on a retake, so go back to the counting exercises in the nodes you missed.

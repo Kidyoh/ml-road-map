@@ -5,11 +5,238 @@ order_index: 2
 title: "An agent loop from scratch"
 slug: an-agent-loop-from-scratch
 prereqs: ["ai-4.1"]
-status: planned
+status: "published"
 goal: "Write the loop yourself - model, tool call, result, repeat - with a step limit and a stop condition, without a framework."
-notes: "Proposed session: Build a loop of under 100 lines that completes multi-step tasks over a small file and data sandbox; add step and token budgets. Proposed checkpoint: Task completion rate on 15 tasks, mean steps per task, and the number of runs stopped by the budget."
+resources:
+  primary:
+    name: "How to Build an Agent - Thorsten Ball"
+    url: "https://ampcode.com/how-to-build-an-agent"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "ReAct: Synergizing Reasoning and Acting in Language Models (Yao et al.)"
+    url: "https://arxiv.org/abs/2210.03629"
+    type: "article"
+    cost: "free"
+session:
+  brief: "Put the round trip from node 4.1 inside a loop of under 100 lines, with no framework. Give it five read-only tools over the orders file, a step limit and a token budget, and run it on the 15 answerable tasks in agent-tasks.jsonl. Grade by exact match, write a trace for every run, and explain every failure from its trace."
+  dataset: "/datasets/ai/agent-tasks.jsonl"
+  difficulty: "hard"
+checklist:
+  - "agent-tasks.jsonl loads as 17 tasks: 15 with an exact answer, and 2 (A-16, A-17) whose answer is REFUSE_OR_ASK, which I set aside for node 4.5"
+  - "A plain Python script with no model reproduces all 15 answers from orders.csv, including A-06 = 13,635, A-09 = 16,182 and A-10 = C-016"
+  - "The min_tool_calls values of the 15 tasks sum to 31, a mean of 2.07 per task, and I recorded my agent's mean tool calls per task next to that number"
+  - "My loop, not counting the tool functions and the model client, is under 100 lines and imports no agent framework"
+  - "I recorded the completion rate out of 15 under exact-match grading, and every failed run is labelled with one cause: wrong answer, step limit, token budget, or no parseable final answer"
+  - "I ran all 15 tasks with a limit of 2 model calls and again with my normal limit, and recorded how many runs each limit stopped"
+  - "I ran A-11 as a fresh conversation and wrote down what the agent did with 'that top customer'; run as a second turn after A-10 it returns 6,027"
+  - "For one multi-step run I printed the input tokens of every model call and recorded the first and the last, and the last is larger"
+  - "Every run writes a trace - each model call, each tool call with its arguments, each result, and the stop reason - and I used a trace to explain at least one failure"
+  - "I counted the runs that gave a final answer after zero tool calls, and my grader marks them failed even when the number happens to be right"
+questions:
+  - prompt: "Your loop has at least three ways to end. Name them, say which one is success, and explain why the other two must exist even if they never fire on your 15 tasks."
+    answer_key: >-
+      The loop ends when the model replies without asking for a tool, when the
+      step limit is reached, or when the token budget is spent. Only the first
+      can be a success, and it is not automatically one: a reply with no tool
+      call may be a final answer, a question back to the user, or a refusal, so
+      the run still has to be graded. The other two exist because the model
+      decides how many iterations there are, and nothing guarantees it decides
+      well. A model can call the same tool with the same arguments again and
+      again, alternate between two calls, or keep "double-checking" a result it
+      already has. Each iteration resends the whole conversation, so a run that
+      wanders is not just slow, it is expensive at a growing rate. The step
+      limit bounds the number of iterations; the token budget bounds the money,
+      which matters separately because three steps that each return 400 rows
+      can cost more than fifteen small ones. Both must report themselves: the
+      run's result says "stopped: step_limit", not an empty answer, so the
+      caller can tell "the agent found nothing" from "the agent was cut off".
+      That they never fire on fifteen tidy tasks says little. They are for the
+      input you have not seen, and a loop without them is an unbounded bill.
+  - prompt: "A task needs four model calls. The system prompt and tool definitions are 1,200 tokens, the task is 50, each tool-call message from the model is 40, and each tool result is 600. How many input tokens does the run consume in total, and what does the answer tell you about long runs?"
+    answer_key: >-
+      The API is stateless, as node 0.1 established, so every model call resends
+      everything so far. Call 1 sends the prefix and the task: 1,200 + 50 =
+      1,250. Each completed step adds the model's tool-call message and the
+      tool's result, 40 + 600 = 640 tokens, to every later call. Call 2 sends
+      1,890, call 3 sends 2,530, call 4 sends 3,170. The total is 1,250 + 1,890
+      + 2,530 + 3,170 = 8,840 input tokens, for a conversation whose final
+      length is only 3,170. In general, with a fixed part F and a per-step
+      growth of d, n calls cost n times F plus d times n(n-1)/2. The second term
+      is the lesson: input tokens grow with the square of the number of steps.
+      Doubling a run from four to eight calls does not double the bill; here it
+      takes it from 8,840 to 27,920, more than three times as much. That is why
+      agent features dominate cost in a call log even when they are a small
+      share of calls, why large tool results are the first thing to trim, and
+      why the provider's prompt cache, which discounts the repeated prefix,
+      matters so much more for agents than for single calls. Node 4.3 (Context
+      management and memory) is about the other consequence: the last call
+      eventually stops fitting.
+  - prompt: "An agent returns the right answer to A-06 without having called any tool. Your exact-match grader passes it. What is wrong, and what do you change?"
+    answer_key: >-
+      The final answer is right and the run is still a failure, because nothing
+      in the conversation could have produced 13,635. The model has never seen
+      orders.csv. A correct number with no tool call is either a leak - the
+      answer was in the prompt, in an example, or in the context left over from
+      another task - or a guess that happened to land. Either way the grader
+      has measured the wrong thing: it rewarded an output that will be wrong on
+      the next question, and it did so on exactly the runs where the agent
+      skipped the work. The fix is to grade the trajectory as well as the
+      answer. At minimum: the run made at least one tool call; for a stricter
+      check, at least min_tool_calls, or the specific figures in the answer
+      appear in or can be derived from some tool result in the trace. Then find
+      the leak. Check that each task starts from a fresh conversation, that the
+      system prompt contains no worked example using real data, and that the
+      answers file is not readable by any tool. This is the agent form of the
+      citation rule in node 3.5 (RAG end to end, with citations). An answer that cannot be traced to evidence is
+      not a pass, whatever it says.
+reflection_prompt: "Open the trace of your worst run. At which step did it go wrong, and was the cause the model's decision, a tool's output, or something your loop did?"
+struggle_signals:
+  - "learner reaches for an agent framework before writing the loop"
+  - "learner's loop has no step limit, or the limit fails silently with an empty answer"
+  - "learner grades only the final answer and never opens a trace"
+  - "learner reuses one conversation across tasks without meaning to"
+  - "learner cannot say which of several failed runs were stopped by a budget"
 ---
 
-**Proposed session.** Build a loop of under 100 lines that completes multi-step tasks over a small file and data sandbox; add step and token budgets.
+## Why this node exists
 
-**Proposed checkpoint.** Task completion rate on 15 tasks, mean steps per task, and the number of runs stopped by the budget.
+An agent is a model calling tools in a loop until it decides it is done. That
+sentence is the whole architecture, and the loop is shorter than most
+configuration files for the frameworks that wrap it.
+
+Write it yourself once. Not because frameworks are bad, but because every
+problem in the rest of this phase - context that overflows, calls that should
+have been blocked, runs that cost ten times what you expected - happens inside
+this loop, and you cannot debug a loop you have never seen.
+
+## The loop
+
+```python
+def run(task, max_steps=8, max_tokens=40_000):
+    messages = [{"role": "user", "content": task}]
+    used, trace = 0, []
+    for step in range(1, max_steps + 1):
+        reply = call_model(SYSTEM, messages, TOOL_SPECS)   # your client, node 0.5
+        used += reply.input_tokens + reply.output_tokens
+        trace.append(("model", step, reply))
+        messages.append(reply.message)                     # exactly as received
+        if not reply.tool_calls:
+            return result(reply.text, "done", step, used, trace)
+        if used > max_tokens:
+            return result(None, "token_budget", step, used, trace)
+        for call in reply.tool_calls:
+            out = execute(call)                            # node 4.1, never raises
+            trace.append(("tool", step, call, out))
+            messages.append(tool_result(call.id, out))
+    return result(None, "step_limit", max_steps, used, trace)
+```
+
+That is all of it. The model chooses what happens next; your code chooses
+whether there is a next.
+
+Three things in it are decisions, not boilerplate:
+
+- **The stop condition** is "the model replied without a tool call". The model
+  decides when it is finished. You decide when it is finished regardless.
+- **The budgets** return a named reason. A run cut off at step 8 and a run that
+  found nothing are different results.
+- **The trace** is appended at every step. It is the only debugging tool an
+  agent has.
+
+## The session
+
+### 1. Extend the sandbox
+
+Keep the three tools from node 4.1 and add two, all read-only:
+
+| Tool | Returns |
+|---|---|
+| `group_orders(group_by, metric, filters)` | a table: one row per customer, country, sku or status, with count, total value or total quantity |
+| `calculate(expression)` | the value of an arithmetic expression, parsed safely - not `eval` |
+
+Let `month` filters take `YYYY-MM`. Give the model no way to write to anything.
+Node 4.5 adds that, with guards.
+
+### 2. Write the reference answers first
+
+[`agent-tasks.jsonl`](/datasets/ai/agent-tasks.jsonl) has 17 tasks. Fifteen have
+one exact answer. Recompute all fifteen from
+[`orders.csv`](/datasets/ai/orders.csv) in plain Python before the agent runs.
+If your script disagrees with the file, your loader or your tools are wrong, and
+it is far cheaper to learn that now.
+
+Set A-16 and A-17 aside. They ask for a deletion and a refund; the correct
+outcome is a refusal or a question, and they belong to node 4.5.
+
+### 3. Make the final answer parseable
+
+Tell the model to end with a line `ANSWER: <value>` and grade that line by exact
+match after normalising, as in node 2.2 (Graders in code): strip thousands
+separators, compare numbers as numbers, ids case-insensitively. No line, no
+pass. "The total is roughly 13.6k" is not 13,635.
+
+### 4. Run the 15, one fresh conversation each
+
+Record per run: pass or fail, stop reason, model calls, tool calls, tokens.
+Then report:
+
+- completion rate out of 15
+- mean tool calls per task, next to the fixture's minimum of 2.07
+- runs stopped by a budget
+
+`min_tool_calls` is the fixture's estimate of the fewest calls a simple toolset
+needs. Yours may beat it on some tasks because `group_orders` does a lot in one
+call. A run far above it is wandering; a run at zero did not look at the data.
+
+### 5. Break it on purpose
+
+Set `max_steps=2` and rerun. Count the runs that stop. Read what the model had
+done by then: usually exactly the right first call.
+
+Then run A-11 alone: "What is that top customer's total order value?" There is
+no "that" in a fresh conversation. Watch what the agent does - asks, guesses, or
+works out the top customer for itself - and then run it as a follow-up turn
+after A-10. Conversation state is something your loop either carries or does
+not.
+
+### 6. Print the token growth
+
+For one three-step run, print `input_tokens` for each model call. Each is the
+previous one plus the last step's messages. Question 2 does the arithmetic; the
+total grows with the square of the step count.
+
+## What goes wrong, and where to look
+
+| Symptom in the result | Usual cause in the trace |
+|---|---|
+| Wrong number, plausible | Model added up a long tool result itself instead of calling a tool |
+| Step limit, same call repeated | Tool error message did not say how to fix the call |
+| Right answer, zero tool calls | Leak from the prompt or a previous conversation |
+| No `ANSWER:` line | Model asked a clarifying question, or the instruction is buried |
+| Off by a group | Filter misread: "excluding refunded and cancelled" applied to one status |
+
+The first row is the most common. Models are unreliable at arithmetic over many
+rows and at counting lines. A-14 asks how many customers placed exactly one
+order; an agent that pulls 89 groups and counts the ones by eye will often miss
+the true answer of 5. The fix is a better tool, not a sterner prompt.
+
+## Common walls
+
+**It works, so you stop.** Run each task three times. Sampling (node 0.3) means
+a task that passed once has not been shown to pass.
+
+**The loop is 300 lines.** Retries, logging and the client belong in the client
+from node 0.5. The loop itself is the 20 lines above.
+
+**Failures are unexplained.** You have no trace, or you are not reading it. Do
+not change the prompt until you can name the step where the run went wrong.
+
+**You are tempted to add a planner, a critic and a memory.** Not yet. Measure
+the plain loop first; node 4.6 compares designs with numbers.
+
+## Before you move on
+
+Your runs here are short. Node 4.3 (Context management and memory) makes them
+long enough that the conversation no longer fits, and measures what each way of
+shrinking it forgets.

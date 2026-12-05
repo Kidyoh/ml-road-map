@@ -5,11 +5,246 @@ order_index: 4
 title: "MCP: tools as a protocol"
 slug: mcp-tools-as-a-protocol
 prereqs: ["ai-4.1"]
-status: planned
+status: "published"
 goal: "Expose your own tools through a Model Context Protocol server and connect an existing client to it, so the tools outlive the one program that defined them."
-notes: "Proposed session: Wrap the tools from 4.1 in a small MCP server, list and call them from a client, and add a resource. Proposed checkpoint: The tool list the client reports, a successful call round trip, and the error returned for a call with a bad argument."
+resources:
+  primary:
+    name: "Model Context Protocol - documentation and specification"
+    url: "https://modelcontextprotocol.io/"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "Model Context Protocol - reference servers (GitHub)"
+    url: "https://github.com/modelcontextprotocol/servers"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "Wrap the three order tools from node 4.1 in a small MCP server using an official SDK. List and call them from a client you did not write, capture the raw JSON-RPC messages, add one resource describing the orders file, and send a call with a bad argument to see what comes back. Then point your own loop from node 4.2 at the server."
+  dataset: "/datasets/ai/orders.csv"
+  difficulty: "medium"
+checklist:
+  - "A client I did not write lists exactly three tools from my server - get_order, find_orders, count_orders - each with a description and an input schema"
+  - "Through the protocol, a call to get_order for QH-70123 returns one SLATE at 479 with status cancelled, and count_orders with status refunded returns 42"
+  - "I captured the raw messages of one session and can point to the initialize request, the tools/list request and one tools/call request, and I matched each response to its request by id"
+  - "I sent count_orders with status 'refund' and recorded exactly what came back, and whether it was a JSON-RPC error or a tool result flagged as an error"
+  - "I called a tool name that does not exist and recorded how that response differs from the bad-argument one"
+  - "My server exposes one resource that the client can list and read, and it names all 8 columns of orders.csv, the 5 statuses, the 5 SKUs and the 6 country codes"
+  - "A second, different client connected to the same server with no change to the server's code"
+  - "My loop from node 4.2, getting its tools from the server instead of from in-process functions, still answers A-01 with 42 and A-06 with 13,635"
+  - "I added a print to stdout inside a tool, watched the stdio client fail, and moved the output to stderr"
+  - "I recorded the input tokens the three tool definitions add to a model request when they arrive through MCP, next to the number I measured in node 4.1"
+questions:
+  - prompt: "The model in your host application has never heard of MCP. Explain what actually happens between a user's question and a tools/call message, and which component does each part."
+    answer_key: >-
+      MCP is a protocol between programs; the model is not a party to it. There
+      are three roles. The host is the application the user talks to and the
+      one that calls the model. Inside it, a client holds a connection to one
+      server. The server is my process exposing tools, resources and prompts.
+      At start-up the client and server exchange an initialize request and
+      response, agreeing a protocol version and what each side supports, and
+      the client then sends tools/list and receives each tool's name,
+      description and input schema. The host converts that list into the tool
+      definitions of node 4.1, in whatever shape its model provider wants, and
+      attaches them to the model request. From the model's side nothing is new:
+      it sees tool definitions and, if it wants one, emits an ordinary tool
+      call. The host receives that call, works out which server owns the tool,
+      and its client sends a tools/call request with the name and arguments.
+      The server validates, runs my function, and returns a result containing
+      content. The host turns that into a tool result message and calls the
+      model again. So MCP replaces exactly one thing from node 4.1: the
+      in-process lookup from tool name to Python function. Selection, argument
+      quality, context cost and the loop are all unchanged, which is why the
+      measurements from 4.1 still apply.
+  - prompt: "Your server returned two different kinds of failure: one for a tool that does not exist and one for status 'refund'. Why does the protocol distinguish them, and who is meant to read each?"
+    answer_key: >-
+      They are failures at different layers with different readers. A request
+      the server cannot process as a request - an unknown method, malformed
+      parameters, and in the specification a tool name it does not have - is a
+      protocol error. It comes
+      back as a JSON-RPC error object with a code and a message in place of a
+      result. Its reader is the client and, behind it, a developer: something
+      is wrong with the integration, and the model usually cannot fix that. A
+      tool that ran and failed - the order was not found, the upstream service
+      timed out, a value was not acceptable - is a tool execution error. That
+      comes back as a normal, successful JSON-RPC response whose result carries
+      the error text as content and a flag marking it as an error. Its reader is
+      the model. This is the rule from node 4.1 written into the protocol: give
+      the model an error it can read and it will often correct the call on the
+      next step, so the message should say what was wrong and what is allowed.
+      Which side a bad argument such as 'refund' falls on depends on where it is
+      caught - schema validation in the SDK or a check in my own function - and
+      that is worth knowing about my server, because a host may show a protocol
+      error to the user and never give the model the chance to retry.
+  - prompt: "MCP makes it easy to connect an agent to many servers. Give two costs of doing so that have nothing to do with engineering effort."
+    answer_key: >-
+      Context and trust. Context first: every connected server's tool
+      definitions are placed in the model request, on every call, whether or not
+      the tools are used. Three tools cost a few hundred tokens; five servers
+      with twenty tools each can cost many thousands, resent on each step of a
+      loop whose cost already grows with its length, as node 4.2 showed. And
+      selection gets harder as the list grows: node 4.1 measured confusion
+      between three overlapping tools, and a hundred tools from independent
+      authors overlap far more, with descriptions nobody wrote to be told apart
+      from each other. Connect what the task needs, not what exists. Trust
+      second: a server's tool descriptions and results are text written by a
+      third party that goes straight into my model's context. A description can
+      contain instructions, and so can a result, which makes every server a
+      channel for the injections in node 4.5 (Guardrails and human approval). A
+      locally launched server is also a program running on my machine with my
+      user's permissions and whatever credentials I hand it. So adding a server
+      is closer to adding a dependency than to adding a bookmark: read what it
+      exposes, prefer the minimum permissions, and keep approval gates on tools
+      that write, whoever wrote the server.
+reflection_prompt: "Which of your tools would be worth running as a shared server for colleagues, and which should stay as a function inside one program? What decides it?"
+struggle_signals:
+  - "learner believes the model itself speaks MCP"
+  - "learner only ever tests the server with their own client"
+  - "learner writes logs to stdout and cannot see why the connection drops"
+  - "learner connects many servers without measuring the tokens their tool definitions add"
+  - "learner treats a third-party server's tool descriptions as trusted"
 ---
 
-**Proposed session.** Wrap the tools from 4.1 in a small MCP server, list and call them from a client, and add a resource.
+## Why this node exists
 
-**Proposed checkpoint.** The tool list the client reports, a successful call round trip, and the error returned for a call with a bad argument.
+The tools you wrote in node 4.1 are Python functions and a list of dicts inside
+one program. A colleague's chat application cannot use them. Neither can your
+editor's coding assistant, or the agent another team is building in a different
+language. Each would need its own copy of the definitions and its own glue.
+
+The Model Context Protocol (MCP) is an open standard that removes the glue. You
+write a **server** once. Any application that speaks the protocol can discover
+what it offers and call it. Many chat applications, editors and agent runtimes
+already do.
+
+It is worth being exact about what MCP is, because it is frequently described
+as more than it is. It is a wire protocol for listing and calling things. It
+does not make a model better at choosing tools, and it does not make a tool
+safe.
+
+## The concepts that are stable
+
+**Three roles.** The *host* is the application with the model in it. A *client*
+lives inside the host and holds one connection to one *server*. A host talking
+to three servers has three clients.
+
+**Three things a server can offer.**
+
+| Primitive | What it is | Who decides to use it |
+|---|---|---|
+| Tools | Functions with a name, description and input schema | The model |
+| Resources | Data the application can read, addressed by URI | The application or user |
+| Prompts | Reusable prompt templates | The user |
+
+Tools are node 4.1's tools. Resources are for context that should be read, not
+executed: a file, a schema, a record. Prompts are the least used.
+
+**One message format.** JSON-RPC 2.0. A request has an `id`, a `method` and
+`params`; the response carries the same `id` and either a `result` or an
+`error`. A notification has no `id` and gets no reply.
+
+**Two standard transports.** Over *stdio*, the host launches the server as a
+child process and they exchange messages on stdin and stdout; this is how local
+servers run. Over *HTTP*, the server is a remote service and the client connects
+to it; this is where authorisation comes in.
+
+**A fixed opening.** The client sends `initialize`; the two sides agree a
+protocol version and declare capabilities; then the client can ask.
+
+```json
+{"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+
+{"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+ "params": {"name": "get_order", "arguments": {"order_id": "QH-70123"}}}
+
+{"jsonrpc": "2.0", "id": 3,
+ "result": {"content": [{"type": "text", "text": "{\"sku\": \"SLATE\", ...}"}],
+            "isError": false}}
+```
+
+Resources have the same pattern: `resources/list` and `resources/read`. The
+specification at [modelcontextprotocol.io](https://modelcontextprotocol.io/) is
+the authority on details, and it is versioned; check it instead of trusting a
+tutorial's memory, including this one's.
+
+## The session
+
+### 1. Wrap the three tools
+
+Use an official SDK for your language; the documentation site lists them and
+each has a quickstart. The SDK handles the handshake and the framing. Your part
+is the same three functions from node 4.1 and their descriptions. Reuse the
+descriptions you rewrote there - they are still the only thing a model will
+know.
+
+Run it over stdio.
+
+### 2. Connect a client you did not write
+
+Start with the MCP Inspector, the project's own debugging client. It lists your
+tools, lets you call them by hand and shows the messages. Confirm three tools,
+then call `get_order` for `QH-70123` and `count_orders` for `refunded`.
+
+Then connect a real host: any chat application or coding assistant that
+supports MCP servers. Ask it a question from node 4.2's tasks and watch it call
+your code.
+
+### 3. Read the wire
+
+Capture one session's raw messages and find `initialize`, `tools/list` and a
+`tools/call`. Match responses to requests by `id`. Ten minutes with the raw
+messages removes most of the mystery, and you will need the skill the first
+time a client and server disagree.
+
+### 4. Break it twice
+
+Call a tool that does not exist. Call `count_orders` with `status: "refund"`.
+Record both responses in full. The specification treats an unknown tool as a
+protocol error, though check what your SDK actually sends; the bad argument may
+come back as either kind, depending on where your server validates. Question 2
+is about why that matters.
+
+### 5. Add a resource
+
+Expose one resource, for example `orders://schema`: the eight column names, the
+allowed statuses, SKUs and country codes, and the id format. Read it from the
+client. This is the reference a host can show the model up front, so the model
+does not have to discover by trial and error that Germany is `DE`.
+
+### 6. Point your own loop at it
+
+Change the loop from node 4.2 so that its tool list comes from `tools/list` and
+its executor sends `tools/call`. Rerun A-01 and A-06. The answers must not
+change: 42 and 13,635. You have swapped a function lookup for a protocol and
+nothing else.
+
+## When not to bother
+
+A tool used by one program, maintained by the people who maintain that program,
+does not need a server. A function call is simpler, faster and easier to test.
+MCP earns its place when a tool has more than one consumer, when the consumer
+is an application you do not control, or when the tool should live next to the
+system it wraps and be owned by that team.
+
+## Common walls
+
+**The client connects and immediately drops.** Over stdio, stdout belongs to
+the protocol. One stray `print` corrupts the stream. Log to stderr.
+
+**"File not found" only when a host launches the server.** The host starts your
+server from its own working directory. Use absolute paths or resolve relative
+to the script.
+
+**You changed a tool and the host still shows the old one.** Hosts read the
+tool list at connection time. Reconnect or restart.
+
+**The host has forty tools and picks badly.** That is node 4.1's result at a
+larger scale. Disconnect servers the task does not need.
+
+**You installed a server from the internet and gave it your credentials.** Read
+node 4.5 before you do that again.
+
+## Before you move on
+
+Your tools are now reusable, which means they will be used by agents you did
+not write, on inputs you did not foresee. Node 4.5 (Guardrails and human
+approval) is about what stands between a model's request and your function.
