@@ -5,11 +5,279 @@ order_index: 2
 title: "Examples beat adjectives"
 slug: examples-beat-adjectives
 prereqs: ["ai-1.1"]
-status: planned
+status: "published"
 goal: "Use few-shot examples to pin down behaviour that instructions alone leave loose, and detect when the model is copying the examples instead of generalising."
-notes: "Proposed session: Add 0, 2, 5 and 10 examples to a labelling prompt; then bias the example order and labels and watch the output follow. Proposed checkpoint: Accuracy at each example count, and the shift in predicted label share when the examples are skewed."
+resources:
+  primary:
+    name: "Zhao et al. - Calibrate Before Use: Improving Few-Shot Performance of Language Models"
+    url: "https://arxiv.org/abs/2102.09690"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "Brown et al. - Language Models are Few-Shot Learners"
+    url: "https://arxiv.org/abs/2005.14165"
+    type: "article"
+    cost: "free"
+session:
+  brief: "Label the priority of 100 Quillhaven tickets with 0, 2, 5 and 10 examples in the prompt and record accuracy at each count. Then skew the examples' labels and their order, watch the predictions follow, and measure how much of your accuracy is the model matching near-duplicates of the examples."
+  dataset: "/datasets/ai/tickets.jsonl"
+  difficulty: "medium"
+checklist:
+  - "My test set is T-0101 to T-0200 and every example I put in a prompt comes from T-0001 to T-0100; no test ticket id appears in any prompt as an example"
+  - "The true priority counts in my test set are 42 normal, 31 urgent and 27 low, so always answering normal scores 0.42 and I compare every accuracy against that"
+  - "I recorded priority accuracy on the 100 test tickets with 0, 2, 5 and 10 examples, using one fixed random seed to choose the examples"
+  - "I repeated the 5-example run with a second seed and recorded both accuracies, so I have one measurement of how much the choice of examples moves the number"
+  - "With 10 examples that are all labelled urgent, I recorded how many of the 100 predictions were urgent and compared it with the true 31"
+  - "With the same balanced 10 examples in two orders (all urgent first, all urgent last), I recorded the predicted urgent count for each order"
+  - "After replacing every device name, every plan name and every run of digits with a placeholder, the 300 ticket texts collapse to exactly 40 distinct strings"
+  - "By that masking, 92 of my 100 test tickets have a twin somewhere in T-0001 to T-0100, and I counted how many have a twin among my own 10 examples"
+  - "I recorded 10-example accuracy separately for test tickets with a twin among the examples and for those without, with the number of tickets in each group"
+  - "I recorded the mean input tokens per call at 0 and at 10 examples from my call log, and the cost of the 100-call run at each using the qh-small price of 0.25 USD per million input tokens"
+questions:
+  - prompt: "Report accuracy at 0, 2, 5 and 10 examples. Then explain what an example gives the model that your written definition of urgent did not."
+    answer_key: >-
+      Typical shape: zero-shot lands well above the 0.42 baseline but far from
+      perfect, two examples help a little or even hurt, and five to ten bring
+      a clear gain that then flattens. The definition failed for a reason that
+      has nothing to do with the model's ability. Words like urgent, normal
+      and low name a scale without saying where the cut points are. In the
+      Quillhaven labels a parcel with no tracking update is urgent, a parcel
+      that is merely late is normal, and a request for offline search is
+      normal while almost every other feature request is low. No adjective
+      encodes that. Those are decisions someone at the company made, and the
+      only complete record of them is the labelled tickets. An example
+      transmits a decision directly: this input, that label. A handful of
+      them placed near the boundaries show the model where the lines are, in
+      a way it can interpolate from. Nothing is being trained. The model's
+      weights do not change; the examples are simply more prompt, and the
+      model continues the pattern they establish. That is also why examples
+      cost input tokens on every call and why they can mislead as easily as
+      they inform.
+  - prompt: "When all 10 examples were labelled urgent, the share of urgent predictions moved. State the shift and explain the mechanism. What does the order experiment add?"
+    answer_key: >-
+      The true urgent share in the test set is 31 of 100. With ten urgent
+      examples the predicted share usually rises well above that, often past
+      half, and accuracy falls with it. The mechanism is that the model
+      treats the examples as evidence about the distribution of answers and
+      not only about the mapping from input to answer. Ten urgent labels in a
+      row say, in effect, that tickets here are usually urgent, and for a
+      borderline ticket that prior tips the decision. The paper in the
+      primary resource calls this majority label bias. The order experiment
+      isolates a second effect it calls recency bias: with the same ten
+      balanced examples, the labels nearest the end of the prompt tend to be
+      over-predicted, so putting the urgent block last produces more urgent
+      predictions than putting it first. The size of both effects varies by
+      model and is smaller on stronger ones, which is why you measure it.
+      The practical rules follow directly: keep the label mix of the examples
+      close to the mix you expect in production, shuffle them with a fixed
+      seed so no label sits in a block, and check the predicted label counts
+      against a known reference before you believe an accuracy number.
+  - prompt: "The 300 tickets collapse to 40 masked texts. Why does that make your 10-example accuracy suspect, and what did the split by twin show?"
+    answer_key: >-
+      The tickets were produced from a small set of sentence patterns with
+      different order numbers, amounts, plans and devices filled in. After
+      masking those, 40 distinct strings remain, and 92 of the 100 test
+      tickets have an exact masked twin in the pool the examples are drawn
+      from. So when an example and a test ticket share a pattern, the model
+      does not need to judge priority at all. It can copy the label of the
+      matching example. Accuracy on the twin group is typically close to
+      perfect, and accuracy on the rest sits near the zero-shot figure or
+      only modestly above it. The overall number is a weighted mix of the
+      two, and the weights come from how repetitive this particular file is,
+      not from anything that will hold on real tickets. Real support queues
+      are far less repetitive, so the copying path mostly disappears and the
+      no-twin figure is the better forecast. The check generalises: whenever
+      examples and test inputs come from the same source, look for
+      near-duplicates between them and report accuracy with and without.
+      A score that collapses when the twins are removed was measuring recall
+      of the examples.
+  - prompt: "Ten examples cost input tokens on every call. Work through the cost of your 100-call run with and without them, and say how you would decide whether the examples are worth it at 200,000 tickets a month."
+    answer_key: >-
+      Take measured numbers from the call log; an illustrative set is 260
+      input tokens per call with no examples and 760 with ten, and about 5
+      output tokens either way. At the qh-small price of 0.25 USD per million
+      input tokens and 1.25 per million output, one zero-shot call costs
+      (260 x 0.25 + 5 x 1.25) / 1,000,000 = 0.00007125 USD and one ten-shot
+      call costs (760 x 0.25 + 5 x 1.25) / 1,000,000 = 0.00019625 USD. For
+      100 calls that is 0.0071 against 0.0196 USD: trivial, but a factor of
+      2.75. At 200,000 tickets a month it is 14.25 against 39.25 USD, a
+      difference of 25 USD. Set that against what the accuracy gain is worth.
+      If ten examples move no-twin accuracy from 0.70 to 0.85, that is 30,000
+      fewer misrouted tickets a month for 25 USD, which is not a hard call.
+      If the gain is two points and inside the seed-to-seed spread you
+      measured, you have not shown the examples do anything and should not
+      pay for them. Two further levers exist: the examples are a fixed
+      prefix, so prompt caching (node 5.5) can cut their cost, and five
+      well-chosen boundary examples often match ten random ones.
+reflection_prompt: "Which single example, if you removed it, do you think would change the most predictions? Check. Were you right about which decisions your examples were actually carrying?"
+struggle_signals:
+  - "learner draws examples from the test tickets"
+  - "learner reports accuracy without comparing predicted label counts to the true 42 / 31 / 27"
+  - "learner treats rising accuracy with more examples as generalisation without checking for near-duplicates"
+  - "learner uses a single seed and reads a two-point difference as real"
+  - "learner describes few-shot prompting as training the model"
 ---
 
-**Proposed session.** Add 0, 2, 5 and 10 examples to a labelling prompt; then bias the example order and labels and watch the output follow.
+## Why this node exists
 
-**Proposed checkpoint.** Accuracy at each example count, and the shift in predicted label share when the examples are skewed.
+Your spec from node 1.1 (A prompt is a spec) probably left one field loose:
+priority. You wrote something like "urgent means the customer is blocked", ran
+it, and found the model's idea of blocked was not the label file's.
+
+That is not a wording problem you can fix with better wording. An adjective
+names a scale. It does not say where the cut points are. The cut points are
+decisions, and the cheapest way to communicate a decision is to show one.
+
+Showing input-output pairs in the prompt is called few-shot prompting, where a
+"shot" is one example. With no examples it is zero-shot. Nothing is trained.
+The model's weights stay as they are; the examples are extra prompt text and
+the model continues the pattern.
+
+This works well, which is the first half of the node. The second half is that
+it works by a mechanism that can fool you, and you need to know how to catch it.
+
+## The session
+
+Same files as node 1.1: [`tickets.jsonl`](/datasets/ai/tickets.jsonl) and
+[`tickets-labels.jsonl`](/datasets/ai/tickets-labels.jsonl). One field this
+time: `priority`, one of `low`, `normal`, `urgent`.
+
+### 1. Fix the pool and the test set
+
+- **Example pool:** T-0001 to T-0100. Examples come from here and nowhere else.
+- **Test:** T-0101 to T-0200. Never shown as examples.
+
+Count the true labels in the test set before you run anything. You should get
+42 normal, 31 urgent, 27 low. A classifier that always says `normal` scores
+0.42. Every accuracy you record is read against that floor.
+
+### 2. Zero-shot
+
+Use your priority definition from node 1.1 with a one-word output. Run the 100
+test tickets, score against the labels, and record accuracy **and** the count
+of each predicted label.
+
+### 3. Add examples: 2, 5, 10
+
+Pick examples from the pool with a fixed random seed, keeping the three labels
+as balanced as the count allows. Format each example exactly like the real
+input and the real output:
+
+```
+<ticket>Tracking for order QH-28041 has not updated in 20 days and the courier cannot find the parcel.</ticket>
+urgent
+
+<ticket>How do I switch from monthly to annual billing on Solo? No rush, just planning ahead.</ticket>
+low
+```
+
+Then the real ticket in the same wrapper, and stop. Record accuracy and
+predicted label counts at each size. Rerun the 5-example prompt with a
+different seed, so you have one honest measure of how much the choice of
+examples matters.
+
+### 4. Skew the labels
+
+Build a prompt whose 10 examples are **all** `urgent` (the pool has 40 to choose
+from). Run the test set. Count the urgent predictions and compare with the
+true 31.
+
+### 5. Skew the order
+
+Go back to the balanced 10. Run them in two orders: every urgent example
+first, then every urgent example last. Nothing else changes. Record the
+predicted urgent count for each.
+
+### 6. Look for copying
+
+Write a `mask` function: replace each device name (`Quill Tab 2`,
+`Quill Tab Mini`, `Quill Slate`) with `DEVICE`, each plan name (`Solo`, `Team`,
+`Studio`, as whole capitalised words) with `PLAN`, then every run of digits
+with `#`. Apply it to all 300 tickets and count the distinct results.
+
+You should get 40. The file is built from 40 sentence patterns.
+
+Now call two tickets twins if their masked texts are equal. Count the test
+tickets that have a twin among your 10 examples. Split your 10-example results
+into "has a twin in the prompt" and "does not", and compute accuracy for each
+group. Question 3 is about what that split means.
+
+### 7. Count the cost
+
+From your call log (node 0.5), take the mean input tokens per call at 0 and at
+10 examples. Price both 100-call runs with
+[`prices.json`](/datasets/ai/prices.json) using the fictional `qh-small` model.
+
+## What the examples are doing
+
+A model reading examples picks up at least three things at once.
+
+**The mapping.** This kind of ticket gets this label. This is what you wanted.
+
+**The format.** One lowercase word and nothing else. Examples fix output format
+more reliably than a sentence describing it, which is why even one example is
+worth having for format alone.
+
+**The distribution.** How often each label appears, and which came last. You
+did not mean to communicate this, and the model reads it anyway. Steps 4 and 5
+measure it.
+
+The third is why the label mix and order of your examples are part of the
+prompt's behaviour. Balanced, shuffled with a fixed seed, and roughly matching
+the mix you expect in real traffic is the default that causes least harm.
+
+## Choosing examples
+
+**Boundary cases earn their place.** An example of an obviously urgent ticket
+teaches nothing the definition did not. An example of a late parcel labelled
+`normal` next to a lost parcel labelled `urgent` teaches the line.
+
+**Cover the labels and the awkward inputs.** If Spanish tickets exist, one
+example in Spanish with an English label settles the output language without a
+sentence about it.
+
+**Keep the instructions.** Examples do not replace the spec. The spec carries
+the rules you can state; the examples carry the ones you cannot.
+
+**More is not free.** Every example is input tokens on every call. Gains
+usually flatten somewhere between five and a few dozen.
+
+## Copying versus generalising
+
+When an example closely matches the input, the model can return that example's
+label without judging anything. On a repetitive test set this looks like
+excellent accuracy.
+
+It is a real effect and sometimes a useful one: picking the most similar
+labelled examples for each input is a legitimate technique, and phase 3 gives
+you the tools to do it. What is not legitimate is reporting the number as if
+it described inputs unlike the examples. The split in step 6 is how you keep
+the two apart, and it is a habit worth keeping whenever examples and test data
+come from one source.
+
+## Common walls
+
+**Two examples made it worse.** Two examples cannot be balanced across three
+labels. Look at the predicted label counts: the missing label has probably
+almost vanished.
+
+**The skew experiment showed almost nothing.** Stronger models resist it. Try
+the smallest model you have access to, and record the result either way. "No
+measurable shift on this model" is a finding.
+
+**The model starts writing more tickets.** Your examples taught it that the
+pattern is ticket, label, ticket, label, and it carried on. Cap the output
+tokens tightly or use a stop sequence, and make sure the prompt ends right
+where the label goes.
+
+**Your mask gives 41 or more.** Check that plan names are matched as whole
+capitalised words. "Our whole team of 12" contains a lowercase `team` that is
+not a plan.
+
+**Accuracy looks great and you want to stop.** Do step 6 first.
+
+## Before you move on
+
+You can now pin a judgement with examples and say how much of the resulting
+score is real. Node 1.3 (Structured output you can parse) removes the last
+piece of hand-work from node 1.1: reading free text to find the fields.

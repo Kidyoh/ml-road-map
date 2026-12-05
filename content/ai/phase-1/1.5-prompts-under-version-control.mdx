@@ -5,11 +5,274 @@ order_index: 5
 title: "Prompts under version control"
 slug: prompts-under-version-control
 prereqs: ["ai-1.3", "ai-1.4"]
-status: planned
+status: "published"
 goal: "Keep prompts as versioned files with their inputs and outputs, so that a prompt change produces a diff of behaviour and not just a diff of text."
-notes: "Proposed session: Move every prompt so far into files with ids and versions; write a command that runs two versions over the same inputs and reports what changed. Proposed checkpoint: For a given pair of prompt versions, the number of inputs whose output changed and the number that got worse."
+resources:
+  primary:
+    name: "Yan, Bischof, Frye, Husain, Liu, Shankar - What We Learned from a Year of Building with LLMs"
+    url: "https://applied-llms.org/"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "Hamel Husain - Your AI Product Needs Evals"
+    url: "https://hamel.dev/blog/posts/evals/"
+    type: "article"
+    cost: "free"
+session:
+  brief: "Move every prompt from this phase into files with an id, a version and a content hash, and store each run's outputs next to the version that produced them. Write a command that compares two runs over the same inputs, prove it on a fixture with a known answer, then use it on two versions of your own extraction prompt."
+  dataset: "/datasets/ai/eval-runs.jsonl"
+  difficulty: "medium"
+checklist:
+  - "Run on eval-runs.jsonl, my compare command reports 80 items, 59 passing under v1 and 65 passing under v2"
+  - "It reports exactly 20 items whose result changed: 13 fixed (fail to pass) and 7 regressed (pass to fail)"
+  - "It lists the 7 regressed items by id: G-06, G-11, G-17, G-55, G-57, G-58 and G-75"
+  - "Broken down by slice it reports hard going from 10 to 17 of 20 and normal going from 49 to 48 of 60, with 5 of the 7 regressions in the normal slice"
+  - "Every prompt I used in nodes 1.1 to 1.4 is a file in my repository, and no prompt text is left as a string literal in my code"
+  - "Every line my client logs now carries a prompt id, a version and a hash of the template file, and I confirmed that editing one character of a template changes the hash"
+  - "I ran the same version of my extraction prompt twice over T-0001 to T-0100 and recorded how many of the 100 outputs differed between the two runs"
+  - "I ran two different versions over the same 100 tickets and recorded outputs changed, fixed and regressed against the labels, with the regressed ticket ids listed"
+  - "The number of outputs changed between my two versions is larger than the number changed between two runs of one version, or I have written down that I cannot yet tell the change from noise"
+  - "Given only a run directory, I can name the prompt version, model id and sampling settings that produced it, because they are stored in that directory"
+questions:
+  - prompt: "On the fixture, v2 passes 65 of 80 and v1 passes 59. Describe what actually happened between the two versions, and say whether you would ship v2."
+    answer_key: >-
+      The headline is plus 6, from 0.738 to 0.813. Underneath it, 20 items
+      changed: 13 that failed now pass and 7 that passed now fail. The net is
+      the difference of two much larger movements, so a quarter of the set
+      behaves differently, not 6 items. The slices show where. On the 20 hard
+      items v2 goes from 10 to 17: 9 fixed and 2 regressed. On the 60 normal
+      items it goes from 49 to 48: 4 fixed and 5 regressed. So v2 is a large
+      improvement on hard cases bought with a small loss on ordinary ones,
+      and ordinary ones are most of real traffic. The regressions also have
+      causes worth reading: two invalid_json, two missed_refund_amount, one
+      spanish_misread on normal items, plus one followed injection and one
+      mixed ticket on hard. Whether to ship depends on what a failure costs
+      in each slice and on the mix in production, which the aggregate cannot
+      tell you. A reasonable call is not yet: look at the five normal
+      regressions, find what in v2's text caused them, and try for a v3 that
+      keeps the hard gains without them. What you must not do is report
+      plus 6 and move on.
+  - prompt: "You ran one version twice and some outputs differed. Why measure that before comparing versions, and how does it change the way you read 13 fixed against 7 regressed?"
+    answer_key: >-
+      Model output varies between identical calls, as node 0.3 showed, so
+      two runs of one prompt will disagree on some inputs. That count is the
+      noise floor. If two runs of v1 differ on 6 of 100 outputs and v1
+      against v2 differs on 8, the prompt edit has not been shown to do
+      anything. If v1 against v2 differs on 30, most of that is the edit.
+      Without the first number the second cannot be interpreted. The same
+      thinking applies to direction. Suppose the change were neutral, so
+      that each of the 20 changed items was as likely to flip one way as the
+      other. Getting 13 or more of 20 in one direction then has probability
+      about 0.13, and a split at least this lopsided in either direction
+      about 0.26. That is a coin landing 13 heads in 20 tosses: suggestive,
+      far from proof. So an honest summary of the fixture is that v2 is
+      probably better overall and clearly better on hard items, where 9
+      against 2 is a much stronger signal. To be more certain you need more
+      items, or repeated runs, which is what phase 2 builds. Until then,
+      report the counts and the noise floor side by side and let the reader
+      see how thin the evidence is.
+  - prompt: "What exactly is a version? List what has to be recorded for a stored output to be reproducible, and explain why the prompt text alone is not enough."
+    answer_key: >-
+      An output is a function of more than the prompt. To say which system
+      produced a result you need: the prompt template, identified by an id, a
+      version label and a hash of its exact bytes; the values substituted
+      into it, meaning the input id and ideally the rendered request as node
+      0.5 logs it; any few-shot examples and the seed and order used to
+      select them; the output schema if one was passed; the model identifier,
+      as specific as the provider allows and not an alias that moves; and
+      the sampling settings and output token limit. Change any one and
+      behaviour can change with an identical prompt file. The model id is
+      the one people forget: providers retire and update models, and a
+      prompt tuned on one can regress on its replacement with no diff in
+      your repository at all. The hash matters because version labels are
+      maintained by humans and humans forget to bump them; the hash cannot
+      be forgotten. With all of that stored beside the outputs, a result is
+      a record you can audit. Even then you cannot regenerate it bit for
+      bit, since sampling is not deterministic, which is precisely why you
+      keep the outputs and do not rely on rerunning.
+reflection_prompt: "Think of a prompt you edited earlier in this phase and judged by rerunning a couple of inputs. With the compare command in hand, rerun that edit properly. Did anything regress that you had not noticed?"
+struggle_signals:
+  - "learner reports only the net change in pass count"
+  - "learner compares two versions on different input sets"
+  - "learner has no same-version repeat and so no idea of the noise floor"
+  - "learner overwrites a run's outputs when rerunning instead of storing a new run"
+  - "learner versions the prompt text and does not record the model id or sampling settings"
 ---
 
-**Proposed session.** Move every prompt so far into files with ids and versions; write a command that runs two versions over the same inputs and reports what changed.
+## Why this node exists
 
-**Proposed checkpoint.** For a given pair of prompt versions, the number of inputs whose output changed and the number that got worse.
+Count the prompts you have written since node 1.1: a one-liner, a spec, four
+few-shot variants, three structured-output variants, four designs for the
+refund task. Now try to say which one produced a given number in your notes.
+
+A prompt is code in every way that matters. It determines behaviour, it has
+bugs, it gets edited under pressure. It differs from code in one way that
+makes things worse: you cannot tell what an edit does by reading it. A changed
+sentence can fix the case you were looking at and break five you were not.
+
+So a text diff is not enough. What you need after every prompt change is a
+**behaviour diff**: on the same inputs, which outputs changed, which got
+better, and which got worse. This session builds the small amount of machinery
+that makes that a single command.
+
+## The session
+
+### 1. Prompts become files
+
+Move every prompt out of your code. One sensible layout:
+
+```
+prompts/
+  ticket_extract/
+    v1.md
+    v2.md
+  refund_action/
+    v1.md
+runs/
+  ticket_extract/
+    v1-3f9a12c0/
+      tickets-0001-0100/
+        run.json        # model id, settings, started_at, prompt hash
+        outputs.jsonl   # one line per input id
+```
+
+Each prompt file is a template with named placeholders such as
+`{ticket_text}`. Your code loads a template by id and version, fills it in and
+sends it. Few-shot examples and output schemas live in files too, next to the
+template that uses them.
+
+Never edit a version that has runs. Copy it to the next number.
+
+### 2. Hash the template and log it
+
+Compute a SHA-256 of the template file's bytes and keep the first eight hex
+characters. Extend the client from node 0.5 (A client you can trust) so every
+logged call carries `prompt_id`, `prompt_version` and `prompt_sha`.
+
+Version labels depend on someone remembering to bump them. The hash does not.
+Change one character and check that it moves.
+
+### 3. Runs are stored, not overwritten
+
+A run is one prompt version over one named input set. Write its outputs to a
+new directory keyed by prompt id, version, hash and input set, with a
+`run.json` holding the model id, sampling settings and output token limit.
+
+Rerunning creates another run. Nothing is replaced.
+
+### 4. Write the compare command
+
+```
+promptdiff RUN_A RUN_B [--labels FILE]
+```
+
+For the inputs both runs share, it prints:
+
+- how many **outputs changed** at all
+- with labels: passes under A, passes under B, **fixed** (fail to pass),
+  **regressed** (pass to fail), and the regressed ids
+- the same counts per slice, when the inputs carry one
+
+Exit non-zero if the two runs do not cover the same input ids. Comparing
+different inputs is the easiest way to produce a number that means nothing.
+
+### 5. Prove it on a known answer
+
+[`eval-runs.jsonl`](/datasets/ai/eval-runs.jsonl) is the result of two prompt
+versions over the same 80 items, already graded: `v1_pass`, `v2_pass`, a
+`slice` of `hard` or `normal`, and a failure cause where one applies. Point
+your pass/fail logic at it.
+
+You should see 59 and 65 passing, 20 changed, 13 fixed and 7 regressed. The
+checklist has the regressed ids and the slice numbers. If your command
+disagrees, fix the command.
+
+### 6. Measure the noise floor
+
+Run your `ticket_extract` prompt from node 1.3 (Structured output you can
+parse) over T-0001 to T-0100 **twice**, same version, same everything. Compare
+the two runs. Record how many outputs differ.
+
+### 7. Diff two real versions
+
+Make one deliberate change to the prompt, for example adding the sentence
+about dollar figures that are not refund requests, and save it as the next
+version. Run it over the same 100 tickets and compare against the previous
+version using [`tickets-labels.jsonl`](/datasets/ai/tickets-labels.jsonl).
+
+Record changed, fixed and regressed. Read every regressed ticket.
+
+## Reading a behaviour diff
+
+Four numbers, in this order.
+
+**Changed.** How much moved at all. Compare it with the noise floor from step
+6 before believing any of the rest.
+
+**Regressed.** The list, not the count. Each one is a ticket that used to work.
+Read them. A regression in a common kind of input outweighs several fixes in a
+rare kind.
+
+**Fixed.** Did the change do what you made it for? If you edited the prompt to
+handle invoice queries and none of the fixed tickets is an invoice query, the
+improvement is luck or noise.
+
+**Net.** Last, and least informative. On the fixture the net is plus 6 and the
+truth is 13 forward, 7 back.
+
+Slices turn the same counts into a decision. The fixture's v2 gains 7 on hard
+items and loses 1 on normal ones. Whether that is good depends on which kind
+your users send.
+
+## What a version is
+
+The prompt file is one input to the output. The others:
+
+| Recorded where | What |
+|---|---|
+| prompt files | template, examples, output schema |
+| `run.json` | model id, sampling settings, output token limit, example seed |
+| call log (node 0.5) | the rendered request and raw response per call |
+
+**Pin the model identifier.** Use the most specific id your provider offers.
+An alias that points to "the latest" will change under you, and your stored
+numbers will then describe a system that no longer exists.
+
+**Keep the outputs.** You cannot regenerate them exactly, because sampling is
+not deterministic. The stored output is the record. Treat it like data.
+
+## You do not need a product for this
+
+There are hosted prompt-management tools, and some are good. Everything in
+this session is files, a hash and a script of perhaps a hundred lines, and it
+lives in the same git repository as the code that calls the prompts. That has
+one large advantage: a commit pins the prompt and the code that uses it
+together. Start here. Adopt a tool when you can name the thing files cannot do
+for you.
+
+## Common walls
+
+**Everything changed.** If outputs are compared as raw strings, a difference in
+key order or whitespace counts as a change. Compare parsed records, field by
+field.
+
+**Nothing changed.** Check that the second run really used the new version.
+The hash in the call log settles it in one grep.
+
+**The noise floor is surprisingly high.** Then your settings allow a lot of
+variation, or the task has many near-ties. Either way you now know how big a
+difference has to be before it means something.
+
+**Outputs changed but pass/fail did not.** Report both. A prompt that rewrites
+half its outputs while the pass count holds still is not a no-op, and the next
+grader you write may disagree with this one.
+
+**You fixed the regressions by editing v2 in place.** Now the stored runs for
+v2 describe a prompt that no longer exists. That is what the hash is for: the
+directory name will not match.
+
+## Before you move on
+
+You can now change a prompt and see what it did. Node 1.6 (How prompts fail)
+uses that to study the failures that prompt edits do not fix, however many
+versions you write.

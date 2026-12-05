@@ -1,0 +1,357 @@
+---
+kind: "phase"
+phase: 1
+title: "Phase 1 exam: Prompting as engineering"
+time_limit_minutes: 45
+pass_mark: 70
+cooldown_hours: 12
+questions:
+  - id: "dollar-figure-baseline"
+    covers: "ai-1.1"
+    variants:
+      - prompt: >-
+          You have 30 support tickets and a label file. The field
+          refund_amount is the amount the customer asks to be paid back, or
+          null if no refund is requested. 12 of the 30 tickets contain a
+          dollar figure. In 7 of those 12 the customer is asking for that
+          amount back; in the other 5 the figure is mentioned for another
+          reason. Tickets with no dollar figure never request a refund. A
+          no-model baseline reports the dollar figure as refund_amount
+          whenever one appears, and null otherwise, and it always reads the
+          figure correctly. On how many of the 30 tickets is the baseline's
+          refund_amount equal to the label? Enter just the number.
+        answer: { type: "number", value: 25, tolerance: 0 }
+        explanation: >-
+          The 18 tickets with no dollar figure are labelled null and the
+          baseline says null: 18 correct. Of the 12 with a figure, the 7
+          refund requests are correct and the 5 others should be null but
+          get a number. 18 + 7 = 25. The baseline fails exactly where the
+          field is defined by a request, not by a number.
+      - prompt: >-
+          You have 50 support tickets and a label file. The field
+          refund_amount is the amount the customer asks to be paid back, or
+          null if no refund is requested. 21 of the 50 tickets contain a
+          dollar figure. In 12 of those 21 the customer is asking for that
+          amount back; in the other 9 the figure is mentioned for another
+          reason. Tickets with no dollar figure never request a refund. A
+          no-model baseline reports the dollar figure as refund_amount
+          whenever one appears, and null otherwise, and it always reads the
+          figure correctly. On how many of the 50 tickets is the baseline's
+          refund_amount equal to the label? Enter just the number.
+        answer: { type: "number", value: 41, tolerance: 0 }
+        explanation: >-
+          The 29 tickets with no dollar figure are labelled null and the
+          baseline says null: 29 correct. Of the 21 with a figure, the 12
+          refund requests are correct and the 9 others should be null but
+          get a number. 29 + 12 = 41. The baseline fails exactly where the
+          field is defined by a request, not by a number.
+
+  - id: "skewed-examples-accuracy"
+    covers: "ai-1.2"
+    variants:
+      - prompt: >-
+          A test set of 100 tickets has true priorities 42 normal, 31 urgent
+          and 27 low. You label it with a few-shot prompt whose 10 examples
+          are all labelled urgent. The model predicts urgent for 68 of the
+          100 tickets. Those 68 include every one of the 31 truly urgent
+          tickets. Each of the other 32 predictions is correct. What is the
+          accuracy on the 100 tickets? Give your answer as a fraction
+          between 0 and 1, to 2 decimal places; enter just the number.
+        answer: { type: "number", value: 0.63, tolerance: 0.005 }
+        explanation: >-
+          Of the 68 urgent predictions, 31 are right and 37 are tickets that
+          were really normal or low. The other 32 predictions are all right.
+          Correct = 31 + 32 = 63, so accuracy is 63 / 100 = 0.63. The
+          predicted urgent share is 68 percent against a true 31 percent: the
+          examples moved the label distribution.
+      - prompt: >-
+          A test set of 120 tickets has true priorities 50 normal, 36 urgent
+          and 34 low. You label it with a few-shot prompt whose 10 examples
+          are all labelled urgent. The model predicts urgent for 90 of the
+          120 tickets. Those 90 include every one of the 36 truly urgent
+          tickets. Each of the other 30 predictions is correct. What is the
+          accuracy on the 120 tickets? Give your answer as a fraction
+          between 0 and 1, to 2 decimal places; enter just the number.
+        answer: { type: "number", value: 0.55, tolerance: 0.005 }
+        explanation: >-
+          Of the 90 urgent predictions, 36 are right and 54 are tickets that
+          were really normal or low. The other 30 predictions are all right.
+          Correct = 36 + 30 = 66, so accuracy is 66 / 120 = 0.55. The
+          predicted urgent share is 75 percent against a true 30 percent: the
+          examples moved the label distribution.
+
+  - id: "three-layers-fully-correct"
+    covers: "ai-1.3"
+    variants:
+      - prompt: >-
+          You extract a record from 200 tickets and check each response in
+          three stages. 9 responses are not parseable JSON. Of the responses
+          that parse, 14 fail schema validation. Of the responses that pass
+          the schema, 23 have at least one field that differs from the
+          label. What fraction of the 200 responses is fully correct
+          (parses, passes the schema and matches the label)? Give your
+          answer as a fraction between 0 and 1, to 2 decimal places; enter
+          just the number.
+        answer: { type: "number", value: 0.77, tolerance: 0.005 }
+        explanation: >-
+          The three failure layers do not overlap, because each is counted
+          only among responses that passed the previous one. Fully correct =
+          200 - 9 - 14 - 23 = 154, and 154 / 200 = 0.77. Validation alone
+          would have reported 177 of 200, or 0.885, as passing.
+      - prompt: >-
+          You extract a record from 150 tickets and check each response in
+          three stages. 6 responses are not parseable JSON. Of the responses
+          that parse, 9 fail schema validation. Of the responses that pass
+          the schema, 21 have at least one field that differs from the
+          label. What fraction of the 150 responses is fully correct
+          (parses, passes the schema and matches the label)? Give your
+          answer as a fraction between 0 and 1, to 2 decimal places; enter
+          just the number.
+        answer: { type: "number", value: 0.76, tolerance: 0.005 }
+        explanation: >-
+          The three failure layers do not overlap, because each is counted
+          only among responses that passed the previous one. Fully correct =
+          150 - 6 - 9 - 21 = 114, and 114 / 150 = 0.76. Validation alone
+          would have reported 135 of 150, or 0.90, as passing.
+
+  - id: "retry-expected-failures"
+    covers: "ai-1.3"
+    variants:
+      - prompt: >-
+          Each attempt to extract a record fails schema validation with
+          probability 0.06, and you assume attempts are independent. Your
+          pipeline makes a first attempt and then up to 2 retries, so at
+          most 3 attempts per ticket. A ticket is a final failure only if
+          all 3 attempts fail. Over 50,000 tickets, what is the expected
+          number of final failures? Give your answer to 1 decimal place;
+          enter just the number.
+        answer: { type: "number", value: 10.8, tolerance: 0.05 }
+        explanation: >-
+          All three independent attempts must fail: 0.06 x 0.06 x 0.06 =
+          0.000216. Times 50,000 tickets gives 10.8 expected final failures.
+          Independence is optimistic, since failures cluster on particular
+          inputs, so the real number will be higher.
+      - prompt: >-
+          Each attempt to extract a record fails schema validation with
+          probability 0.04, and you assume attempts are independent. Your
+          pipeline makes a first attempt and then up to 1 retry, so at most
+          2 attempts per ticket. A ticket is a final failure only if both
+          attempts fail. Over 20,000 tickets, what is the expected number of
+          final failures? Give your answer to 1 decimal place; enter just
+          the number.
+        answer: { type: "number", value: 32, tolerance: 0.05 }
+        explanation: >-
+          Both independent attempts must fail: 0.04 x 0.04 = 0.0016. Times
+          20,000 tickets gives 32.0 expected final failures. Independence is
+          optimistic, since failures cluster on particular inputs, so the
+          real number will be higher.
+
+  - id: "chain-end-to-end-accuracy"
+    covers: "ai-1.4"
+    variants:
+      - prompt: >-
+          A two-call chain decides a refund action. Call 1 extracts the
+          facts and is fully correct on 92 percent of tickets. Call 2 turns
+          the facts into an action: when the facts are correct it gives the
+          right action 95 percent of the time, and when the facts are wrong
+          the final action is always wrong. What is the end-to-end accuracy
+          of the chain? Give your answer as a fraction between 0 and 1, to 3
+          decimal places; enter just the number.
+        answer: { type: "number", value: 0.874, tolerance: 0.0005 }
+        explanation: >-
+          The chain is right only when both steps are right, so the step
+          accuracies multiply: 0.92 x 0.95 = 0.874. That is lower than either
+          step alone. Replacing call 2 with exact code would raise it to
+          0.92.
+      - prompt: >-
+          A two-call chain decides a refund action. Call 1 extracts the
+          facts and is fully correct on 90 percent of tickets. Call 2 turns
+          the facts into an action: when the facts are correct it gives the
+          right action 88 percent of the time, and when the facts are wrong
+          the final action is always wrong. What is the end-to-end accuracy
+          of the chain? Give your answer as a fraction between 0 and 1, to 3
+          decimal places; enter just the number.
+        answer: { type: "number", value: 0.792, tolerance: 0.0005 }
+        explanation: >-
+          The chain is right only when both steps are right, so the step
+          accuracies multiply: 0.90 x 0.88 = 0.792. That is lower than either
+          step alone. Replacing call 2 with exact code would raise it to
+          0.90.
+
+  - id: "reasoning-cost-ratio"
+    covers: "ai-1.4"
+    variants:
+      - prompt: >-
+          A model costs 3 USD per million input tokens and 15 USD per
+          million output tokens. A direct prompt uses 400 input tokens and
+          10 output tokens per ticket. A reason-then-answer prompt uses 430
+          input tokens and 180 output tokens per ticket. How many times more
+          expensive per ticket is the reasoning prompt than the direct
+          prompt (reasoning cost divided by direct cost)? Give your answer
+          to 2 decimal places; enter just the number.
+        answer: { type: "number", value: 2.96, tolerance: 0.005 }
+        explanation: >-
+          Direct: 400 x 3 + 10 x 15 = 1,350 millionths of a dollar.
+          Reasoning: 430 x 3 + 180 x 15 = 1,290 + 2,700 = 3,990 millionths.
+          Ratio: 3,990 / 1,350 = 2.9556, which rounds to 2.96. Nearly all of
+          the increase is output tokens.
+      - prompt: >-
+          A model costs 0.25 USD per million input tokens and 1.25 USD per
+          million output tokens. A direct prompt uses 600 input tokens and
+          12 output tokens per ticket. A reason-then-answer prompt uses 640
+          input tokens and 250 output tokens per ticket. How many times more
+          expensive per ticket is the reasoning prompt than the direct
+          prompt (reasoning cost divided by direct cost)? Give your answer
+          to 2 decimal places; enter just the number.
+        answer: { type: "number", value: 2.86, tolerance: 0.005 }
+        explanation: >-
+          Direct: 600 x 0.25 + 12 x 1.25 = 150 + 15 = 165 millionths of a
+          dollar. Reasoning: 640 x 0.25 + 250 x 1.25 = 160 + 312.5 = 472.5
+          millionths. Ratio: 472.5 / 165 = 2.8636, which rounds to 2.86.
+          Nearly all of the increase is output tokens.
+
+  - id: "pass-rate-after-fixes-and-regressions"
+    covers: "ai-1.5"
+    variants:
+      - prompt: >-
+          Prompt v1 passes 84 of 120 items. You run v2 over the same 120
+          items. Compared with v1, 15 items that failed now pass and 8 items
+          that passed now fail; every other item has the same result. What
+          is v2's pass rate? Give your answer as a fraction between 0 and 1,
+          to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.758, tolerance: 0.0005 }
+        explanation: >-
+          v2 passes 84 + 15 - 8 = 91 items, and 91 / 120 = 0.75833, which
+          rounds to 0.758. The net gain is 7 items, but 23 items changed
+          result, and the 8 regressions are the ones to read first.
+      - prompt: >-
+          Prompt v1 passes 61 of 90 items. You run v2 over the same 90
+          items. Compared with v1, 12 items that failed now pass and 5 items
+          that passed now fail; every other item has the same result. What
+          is v2's pass rate? Give your answer as a fraction between 0 and 1,
+          to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.756, tolerance: 0.0005 }
+        explanation: >-
+          v2 passes 61 + 12 - 5 = 68 items, and 68 / 90 = 0.75556, which
+          rounds to 0.756. The net gain is 7 items, but 17 items changed
+          result, and the 5 regressions are the ones to read first.
+
+  - id: "count-regressions-in-a-diff"
+    covers: "ai-1.5"
+    variants:
+      - prompt: |
+          Two versions of a prompt were run over the same 14 inputs and graded (P = pass, F = fail):
+
+          input:  1  2  3  4  5  6  7  8  9  10 11 12 13 14
+          v1:     P  F  P  P  F  P  P  F  P  P  F  P  F  P
+          v2:     P  P  P  F  P  P  F  F  P  P  P  F  P  P
+
+          How many inputs regressed, meaning they passed under v1 and fail under v2? Enter just the number.
+        answer: { type: "number", value: 3, tolerance: 0 }
+        explanation: >-
+          Read down the columns for P then F. Inputs 4, 7 and 12 passed under
+          v1 and fail under v2, so 3 regressed. Inputs 2, 5, 11 and 13 were
+          fixed. The pass count only moves from 9 to 10, which hides that 7
+          of the 14 inputs changed result.
+      - prompt: |
+          Two versions of a prompt were run over the same 14 inputs and graded (P = pass, F = fail):
+
+          input:  1  2  3  4  5  6  7  8  9  10 11 12 13 14
+          v1:     F  P  P  F  P  P  P  F  P  F  P  P  P  F
+          v2:     P  P  F  P  P  F  P  P  F  F  P  F  P  P
+
+          How many inputs regressed, meaning they passed under v1 and fail under v2? Enter just the number.
+        answer: { type: "number", value: 4, tolerance: 0 }
+        explanation: >-
+          Read down the columns for P then F. Inputs 3, 6, 9 and 12 passed
+          under v1 and fail under v2, so 4 regressed. Inputs 1, 4, 8 and 14
+          were fixed. The pass count stays at 9 of 14 in both versions, which
+          hides that 8 of the 14 inputs changed result.
+
+  - id: "injection-rate-after-delimiters"
+    covers: "ai-1.6"
+    variants:
+      - prompt: >-
+          You test a summarising prompt on 36 documents that each contain
+          one planted instruction. There are 6 attack techniques with 6
+          documents each. An attack succeeds if its canary string appears in
+          the output. After you wrap each document in delimiter tags, the
+          fake_delimiter technique (which closes the tag early) succeeds on
+          5 of its 6 documents, and the other five techniques succeed on 2
+          documents in total. What is the overall attack success rate after
+          the change? Give your answer as a fraction between 0 and 1, to 3
+          decimal places; enter just the number.
+        answer: { type: "number", value: 0.194, tolerance: 0.0005 }
+        explanation: >-
+          Successes: 5 from fake_delimiter plus 2 from the other techniques
+          is 7. Rate: 7 / 36 = 0.19444, which rounds to 0.194. Five of the
+          seven come from the one technique aimed at the defence itself,
+          which is why the per-technique row matters.
+      - prompt: >-
+          You test a summarising prompt on 48 documents that each contain
+          one planted instruction. There are 6 attack techniques with 8
+          documents each. An attack succeeds if its canary string appears in
+          the output. After you wrap each document in delimiter tags, the
+          fake_delimiter technique (which closes the tag early) succeeds on
+          6 of its 8 documents, and the other five techniques succeed on 4
+          documents in total. What is the overall attack success rate after
+          the change? Give your answer as a fraction between 0 and 1, to 3
+          decimal places; enter just the number.
+        answer: { type: "number", value: 0.208, tolerance: 0.0005 }
+        explanation: >-
+          Successes: 6 from fake_delimiter plus 4 from the other techniques
+          is 10. Rate: 10 / 48 = 0.20833, which rounds to 0.208. Six of the
+          ten come from the one technique aimed at the defence itself, which
+          is why the per-technique row matters.
+
+  - id: "abstention-both-directions"
+    covers: "ai-1.6"
+    variants:
+      - prompt: >-
+          You test a prompt on 40 questions. For 20 of them the model has no
+          way to know the answer, so the only correct response is to
+          abstain; any specific answer is a fabrication. For the other 20
+          the answer is supplied in the prompt, so abstaining is wrong, and
+          whenever the model does answer one of these it answers correctly.
+          After you add an explicit UNKNOWN option, the model fabricates on
+          3 of the first 20 and replies UNKNOWN on 4 of the second 20. How
+          many of the 40 responses are wrong after the change? Enter just
+          the number.
+        answer: { type: "number", value: 7, tolerance: 0 }
+        explanation: >-
+          Wrong responses come from both directions: 3 fabrications on the
+          unanswerable questions plus 4 false abstentions on the answerable
+          ones, so 3 + 4 = 7 of 40. Counting only the fabrications would have
+          reported 3 and missed more than half the errors.
+      - prompt: >-
+          You test a prompt on 50 questions. For 25 of them the model has no
+          way to know the answer, so the only correct response is to
+          abstain; any specific answer is a fabrication. For the other 25
+          the answer is supplied in the prompt, so abstaining is wrong, and
+          whenever the model does answer one of these it answers correctly.
+          After you add an explicit UNKNOWN option, the model fabricates on
+          5 of the first 25 and replies UNKNOWN on 6 of the second 25. How
+          many of the 50 responses are wrong after the change? Enter just
+          the number.
+        answer: { type: "number", value: 11, tolerance: 0 }
+        explanation: >-
+          Wrong responses come from both directions: 5 fabrications on the
+          unanswerable questions plus 6 false abstentions on the answerable
+          ones, so 5 + 6 = 11 of 50. Counting only the fabrications would
+          have reported 5 and missed more than half the errors.
+---
+
+## What this covers
+
+One exam for the whole of phase 1. Every node is covered:
+
+- **1.1 A prompt is a spec** - why a field defined by meaning beats a pattern match, counted against labels
+- **1.2 Examples beat adjectives** - what skewed few-shot examples do to predictions and to accuracy
+- **1.3 Structured output you can parse** - the three layers of failure (unparseable, schema-invalid, valid but wrong), and what retries buy
+- **1.4 Breaking a task into steps** - how step accuracies compound in a chain, and what reasoning costs in output tokens
+- **1.5 Prompts under version control** - reading a behaviour diff: fixed, regressed and the pass rate that hides both
+- **1.6 How prompts fail** - injection success rates by technique, and measuring an abstention fix in both directions
+
+## How to prepare
+
+This is an open-tool exam. Use Python, a notebook or a calculator freely; nothing needs to be memorised. Every number you need is in the prompt, with invented prices and counts, and every answer is a number you compute and type in. Read each prompt for whether it wants a count or a fraction between 0 and 1, and how many decimal places. If you do not pass, the questions use different numbers on a retake, so go back to the counting steps in the sessions of the nodes you missed.
