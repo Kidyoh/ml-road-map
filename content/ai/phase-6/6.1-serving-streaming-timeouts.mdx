@@ -1,0 +1,15 @@
+---
+id: "ai-6.1"
+phase: 6
+order_index: 1
+title: "Serving: streaming, timeouts and cancellation"
+slug: serving-streaming-timeouts
+prereqs: ["ai-4.2", "ai-0.5"]
+status: planned
+goal: "Put a model behind an HTTP endpoint that streams tokens to the client, enforces timeouts, and stops paying for a generation when the user leaves."
+notes: "Proposed session: Build a streaming endpoint with server-sent events, a deadline, and cancellation that propagates to the provider call. Proposed checkpoint: Time to first byte, the output tokens billed for a request cancelled part-way, and the status returned on timeout."
+---
+
+**Proposed session.** Build a streaming endpoint with server-sent events, a deadline, and cancellation that propagates to the provider call.
+
+**Proposed checkpoint.** Time to first byte, the output tokens billed for a request cancelled part-way, and the status returned on timeout.

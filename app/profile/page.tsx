@@ -19,6 +19,7 @@ import {
   MAX_CERTIFICATE_NAME,
 } from "@/lib/exams";
 import { buildGraph, summarisePhases } from "@/lib/progress";
+import { DEFAULT_ROADMAP_ID, ROADMAPS } from "@/lib/roadmaps";
 
 export const metadata = {
   title: "Progress",
@@ -40,8 +41,16 @@ export default async function ProfilePage() {
 
   const user = session.user;
 
-  const [graph, activity, certificate] = await Promise.all([
-    buildGraph(user.id, user.entryTrack ?? null),
+  const now = new Date();
+  const [graph, otherGraphs, activity, certificate] = await Promise.all([
+    buildGraph(user.id, user.entryTrack ?? null, now, DEFAULT_ROADMAP_ID),
+    // Everything below is the first roadmap in detail. The others get a
+    // one-line summary each and a link to their own map.
+    Promise.all(
+      ROADMAPS.filter((r) => r.id !== DEFAULT_ROADMAP_ID).map((r) =>
+        buildGraph(user.id, null, now, r.id),
+      ),
+    ),
     buildActivity(user.id),
     loadCertificateForUser(user.id),
   ]);
@@ -91,7 +100,7 @@ export default async function ProfilePage() {
       </header>
 
       <section className="grid grid-cols-2 gap-6 border-y py-6 sm:grid-cols-5">
-        <Stat value={`${earned.length}/40`} label="nodes passed" />
+        <Stat value={`${earned.length}/${graph.nodes.length}`} label="nodes passed" />
         <Stat value={`${itemsDone}/${itemsTotal}`} label="checkpoint items ticked" />
         <Stat value={activity.activeDays} label="days active" />
         <Stat value={inProgress.length} label="nodes in progress" />
@@ -107,6 +116,46 @@ export default async function ProfilePage() {
           passed because your entry track assumes them. Those are not included in
           the figure above.
         </p>
+      ) : null}
+
+      {otherGraphs.some((g) => g.nodes.length > 0) ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm font-medium tracking-widest uppercase">
+              Other roadmaps
+            </CardTitle>
+            <p className="text-muted-foreground text-sm">
+              This page is the {graph.roadmap.name} roadmap in detail. Each
+              other roadmap keeps its own progress.
+            </p>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2 text-sm">
+            {otherGraphs
+              .filter((g) => g.nodes.length > 0)
+              .map((g) => {
+                const written = g.nodes.filter((n) => n.status === "published");
+                const done = written.filter((n) => n.state === "passed").length;
+                return (
+                  <div
+                    key={g.roadmap.id}
+                    className="flex flex-wrap items-baseline justify-between gap-3 border-t pt-2 first:border-t-0 first:pt-0"
+                  >
+                    <Link
+                      href={g.roadmap.mapPath}
+                      className="font-medium hover:underline"
+                    >
+                      {g.roadmap.name}
+                    </Link>
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      {written.length === 0
+                        ? `Outline only: ${g.nodes.length} nodes planned`
+                        : `${done}/${written.length} nodes passed`}
+                    </span>
+                  </div>
+                );
+              })}
+          </CardContent>
+        </Card>
       ) : null}
 
       {graph.exams.length > 0 ? (

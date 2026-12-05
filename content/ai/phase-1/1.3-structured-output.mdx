@@ -1,0 +1,15 @@
+---
+id: "ai-1.3"
+phase: 1
+order_index: 3
+title: "Structured output you can parse"
+slug: structured-output
+prereqs: ["ai-1.1"]
+status: planned
+goal: "Get output that validates against a schema every time, and handle the times it does not, without a single regex over free text."
+notes: "Proposed session: Extract records three ways - ask nicely, JSON mode, schema-constrained output - validate each with a schema library, then add repair-and-retry. Proposed checkpoint: Parse failure rate over 100 calls for each method, before and after the retry."
+---
+
+**Proposed session.** Extract records three ways - ask nicely, JSON mode, schema-constrained output - validate each with a schema library, then add repair-and-retry.
+
+**Proposed checkpoint.** Parse failure rate over 100 calls for each method, before and after the retry.

@@ -13,7 +13,7 @@
  *
  *   pnpm check:exam-logic
  */
-import { isFinalExam, isPhaseExam, loadAllExams } from "../lib/exam-content";
+import { examsOf, isFinalExam, isPhaseExam, loadAllExams } from "../lib/exam-content";
 import {
   attemptStatus,
   buildPaper,
@@ -100,7 +100,8 @@ async function main() {
 
   // --- every real answer key ------------------------------------------------
   console.log("\ncontent/exams answer keys");
-  const exams = await loadAllExams();
+  // The counts asserted below are the first roadmap's.
+  const exams = examsOf(await loadAllExams(), "ml");
   const phaseExams = exams.filter(isPhaseExam);
   const final = exams.find(isFinalExam);
   let keys = 0;

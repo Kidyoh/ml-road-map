@@ -12,9 +12,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { auth } from "@/lib/auth";
 import { loadAllExams } from "@/lib/exam-content";
-import { correctNeeded, FINAL_EXAM_ID } from "@/lib/exam-schema";
+import { correctNeeded } from "@/lib/exam-schema";
 import { certificateStatus, findExam, loadAttemptViews } from "@/lib/exams";
 import { buildGraph } from "@/lib/progress";
+import { getRoadmap } from "@/lib/roadmaps";
 
 export async function generateStaticParams() {
   const exams = await loadAllExams();
@@ -54,7 +55,13 @@ export default async function ExamPage({ params }: PageProps<"/exam/[slug]">) {
   const userId = session?.user?.id ?? null;
   const now = new Date();
 
-  const graph = await buildGraph(userId, session?.user?.entryTrack ?? null, now);
+  const roadmap = getRoadmap(exam.roadmap);
+  const graph = await buildGraph(
+    userId,
+    session?.user?.entryTrack ?? null,
+    now,
+    roadmap.id,
+  );
   const summary = graph.examById.get(exam.id);
   if (!summary) notFound();
 
@@ -70,7 +77,7 @@ export default async function ExamPage({ params }: PageProps<"/exam/[slug]">) {
     graph.nodes.map((n) => [n.id, { slug: n.slug, title: n.title }]),
   );
   const needed = correctNeeded(summary.questionCount, summary.passMark);
-  const isFinal = exam.id === FINAL_EXAM_ID;
+  const isFinal = exam.frontmatter.kind === "final";
 
   const blockingNodes = summary.blockingNodeIds
     .map((id) => graph.byId.get(id))
@@ -90,8 +97,11 @@ export default async function ExamPage({ params }: PageProps<"/exam/[slug]">) {
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 py-12">
       <nav className="text-muted-foreground flex items-center justify-between gap-4 text-sm">
         <span>
-          <Link href="/map" className="hover:text-foreground transition-colors">
-            Map
+          <Link
+            href={roadmap.mapPath}
+            className="hover:text-foreground transition-colors"
+          >
+            {roadmap.name}
           </Link>
           <span className="mx-2" aria-hidden>
             /
@@ -163,7 +173,7 @@ export default async function ExamPage({ params }: PageProps<"/exam/[slug]">) {
                     </Button>
                   ) : null}
                   <Button asChild size="sm" variant="ghost">
-                    <Link href="/map">Back to the map</Link>
+                    <Link href={roadmap.mapPath}>Back to the map</Link>
                   </Button>
                 </div>
               </CardContent>
@@ -272,7 +282,7 @@ export default async function ExamPage({ params }: PageProps<"/exam/[slug]">) {
                   </form>
                 ) : (
                   <p className="text-muted-foreground">
-                    <Link href="/map" className="text-primary hover:underline">
+                    <Link href={roadmap.mapPath} className="text-primary hover:underline">
                       Sign in
                     </Link>{" "}
                     to take this exam.

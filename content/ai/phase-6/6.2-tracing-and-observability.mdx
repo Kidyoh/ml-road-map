@@ -1,0 +1,15 @@
+---
+id: "ai-6.2"
+phase: 6
+order_index: 2
+title: "Tracing and observability"
+slug: tracing-and-observability
+prereqs: ["ai-6.1"]
+status: planned
+goal: "Record every model call, tool call and retrieval as a trace you can search, so a bad answer in production can be reconstructed step by step."
+notes: "Proposed session: Add spans to the RAG pipeline and the agent loop with OpenTelemetry-style attributes; find a planted failure from the trace alone. Proposed checkpoint: Span count and total tokens for a given trace id, and the step at which the planted failure occurred."
+---
+
+**Proposed session.** Add spans to the RAG pipeline and the agent loop with OpenTelemetry-style attributes; find a planted failure from the trace alone.
+
+**Proposed checkpoint.** Span count and total tokens for a given trace id, and the step at which the planted failure occurred.

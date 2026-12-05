@@ -61,6 +61,28 @@ how to round, and set `tolerance` to half a unit in the last place. The admin
 panel lists the most-missed questions - a question nearly everyone misses has a
 bad key more often than it has a hard idea.
 
+## Roadmaps
+
+The app holds more than one roadmap. Each has its own map, phases, exams and
+progress; nothing derives across them, and a prerequisite cannot cross from one
+to another (the validator rejects it).
+
+| Roadmap | Map | Node ids | Content |
+| --- | --- | --- | --- |
+| Machine Learning | `/map` | `2.3` | `content/phase-{n}/`, `content/exams/` |
+| AI Engineering | `/map/ai-engineering` | `ai-2.3` | `content/ai/phase-{n}/`, `content/ai/exams/` |
+
+The registry is `lib/roadmaps.ts`. A roadmap is an id prefix, a content
+directory, a URL and its phase names; `nodes.roadmap` records which one a row
+belongs to, and `buildGraph` takes a roadmap id. The prefix is plumbing - the
+learner sees `2.3`, and filenames use the local id (`content/ai/phase-2/2.3-slug.mdx`).
+Slugs are unique across all roadmaps because `/node/{slug}` is one namespace.
+
+AI Engineering is currently an **outline**: 40 `status: planned` nodes with a
+title, goal, prerequisites and a proposed session and checkpoint in `notes`. It
+has no exams yet, so nothing gates and nothing can be passed. Entry tracks and
+the certificate belong to the Machine Learning roadmap only.
+
 ## Setup
 
 ```bash

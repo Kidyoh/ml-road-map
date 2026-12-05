@@ -1,0 +1,1 @@
+ALTER TABLE "nodes" ADD COLUMN "roadmap" text DEFAULT 'ml' NOT NULL;

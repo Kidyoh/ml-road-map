@@ -1,0 +1,15 @@
+---
+id: "ai-0.2"
+phase: 0
+order_index: 2
+title: "Tokens and the context window"
+slug: tokens-and-context
+prereqs: ["ai-0.1"]
+status: planned
+goal: "Predict the token count of a prompt before sending it, and say exactly what happens when input plus output would exceed the context window."
+notes: "Proposed session: Tokenise English prose, code, JSON and a non-English text; compare tokens per character; push a call past the window on purpose. Proposed checkpoint: Token counts for four fixed texts, each within a stated tolerance, and the error type returned on overflow."
+---
+
+**Proposed session.** Tokenise English prose, code, JSON and a non-English text; compare tokens per character; push a call past the window on purpose.
+
+**Proposed checkpoint.** Token counts for four fixed texts, each within a stated tolerance, and the error type returned on overflow.

@@ -1,0 +1,15 @@
+---
+id: "ai-5.3"
+phase: 5
+order_index: 3
+title: "Fine-tuning: when, and how"
+slug: fine-tuning-when-and-how
+prereqs: ["ai-5.2", "ai-2.5"]
+status: planned
+goal: "Decide from evidence whether a task needs fine-tuning or better prompting and retrieval, and train a LoRA adapter for a case where it does."
+notes: "Proposed session: Exhaust prompting on a narrow task, then train a small adapter on a few hundred examples and evaluate both on held-out data. Proposed checkpoint: Held-out score for best prompt versus adapter, training set size, and the number of trainable parameters."
+---
+
+**Proposed session.** Exhaust prompting on a narrow task, then train a small adapter on a few hundred examples and evaluate both on held-out data.
+
+**Proposed checkpoint.** Held-out score for best prompt versus adapter, training set size, and the number of trainable parameters.

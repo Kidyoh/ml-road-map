@@ -36,6 +36,7 @@ import { auth } from "@/lib/auth";
 import { loadAllNodes, loadNodeBySlug } from "@/lib/content";
 import { isPublished } from "@/lib/content-schema";
 import { buildGraph } from "@/lib/progress";
+import { getRoadmap } from "@/lib/roadmaps";
 import {
   canSeeDiscussion,
   canSeeReflections,
@@ -106,7 +107,13 @@ export default async function NodePage({ params }: PageProps<"/node/[slug]">) {
     );
   }
 
-  const graph = await buildGraph(userId, session?.user?.entryTrack ?? null);
+  const roadmap = getRoadmap(loaded.roadmap);
+  const graph = await buildGraph(
+    userId,
+    session?.user?.entryTrack ?? null,
+    new Date(),
+    roadmap.id,
+  );
   const summary = graph.byId.get(row.id);
 
   /**
@@ -241,7 +248,7 @@ export default async function NodePage({ params }: PageProps<"/node/[slug]">) {
   // list of its three leaks. Reflections need a pass rather than an unlock.
   const showDiscussion = canSeeDiscussion(summary);
   const showReflections = canSeeReflections(summary);
-  const isCapstone = frontmatter.id === "7.1";
+  const isCapstone = frontmatter.id === roadmap.capstoneNodeId;
 
   const [threadComments, othersReflections, myReflection, capstones] =
     await Promise.all([
@@ -259,8 +266,11 @@ export default async function NodePage({ params }: PageProps<"/node/[slug]">) {
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-10 px-6 py-12">
       <nav className="text-muted-foreground flex items-center justify-between gap-4 text-sm">
         <span>
-          <Link href="/map" className="hover:text-foreground transition-colors">
-            Map
+          <Link
+            href={roadmap.mapPath}
+            className="hover:text-foreground transition-colors"
+          >
+            {roadmap.name}
           </Link>
           <span className="mx-2" aria-hidden>
             /

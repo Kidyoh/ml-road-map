@@ -1,0 +1,15 @@
+---
+id: "ai-2.5"
+phase: 2
+order_index: 5
+title: "Error analysis"
+slug: error-analysis
+prereqs: ["ai-2.3", "ai-2.4"]
+status: planned
+goal: "Read failures in bulk, sort them into causes, and pick the next change from the size of each cause rather than from the most recent bad example."
+notes: "Proposed session: Take every failing item, tag it with a cause, count the tags, fix the largest one and re-run. Proposed checkpoint: The failure count per cause, and the score change from fixing the largest cause only."
+---
+
+**Proposed session.** Take every failing item, tag it with a cause, count the tags, fix the largest one and re-run.
+
+**Proposed checkpoint.** The failure count per cause, and the score change from fixing the largest cause only.

@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Resource } from "@/lib/content-schema";
 import type { ExamSummary, NodeSummary } from "@/lib/progress";
+import { localNodeId } from "@/lib/roadmaps";
 
 /**
  * A published node whose prerequisites are not passed yet.
@@ -72,7 +73,7 @@ export function LockedNode({
                 {blockers.map((b) => (
                   <li key={b.id} className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline" className="font-mono text-xs">
-                      {b.id}
+                      {localNodeId(b.id)}
                     </Badge>
                     <Link
                       href={`/node/${b.slug}`}

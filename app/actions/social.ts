@@ -7,6 +7,7 @@
  * same reason the progress actions do: server actions are callable directly, so
  * a rule enforced only in the page is not enforced.
  */
+import { roadmapOfId } from "@/lib/roadmaps";
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 
@@ -103,7 +104,12 @@ export async function setReflectionVisibility(slug: string, isPublic: boolean) {
   await assertNodeUnlocked(userId, entryTrack, nodeId);
 
   if (isPublic) {
-    const graph = await buildGraph(userId, entryTrack);
+    const graph = await buildGraph(
+      userId,
+      entryTrack,
+      new Date(),
+      roadmapOfId(nodeId).id,
+    );
     const summary = graph.byId.get(nodeId);
     // Earned, not assumed - an entry track's assumed pass is a claim about
     // prior knowledge, and a reflection on a node you skipped helps nobody.

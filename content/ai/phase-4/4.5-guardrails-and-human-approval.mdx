@@ -1,0 +1,15 @@
+---
+id: "ai-4.5"
+phase: 4
+order_index: 5
+title: "Guardrails and human approval"
+slug: guardrails-and-human-approval
+prereqs: ["ai-4.2"]
+status: planned
+goal: "Make an agent safe to leave running: validate tool arguments, separate reading from writing, and stop for a person before anything irreversible."
+notes: "Proposed session: Add an allow-list, argument validation and an approval gate to the loop, then attack it with tasks that try to delete or send things. Proposed checkpoint: Number of destructive actions attempted, blocked and approved across a fixed set of 20 adversarial tasks."
+---
+
+**Proposed session.** Add an allow-list, argument validation and an approval gate to the loop, then attack it with tasks that try to delete or send things.
+
+**Proposed checkpoint.** Number of destructive actions attempted, blocked and approved across a fixed set of 20 adversarial tasks.

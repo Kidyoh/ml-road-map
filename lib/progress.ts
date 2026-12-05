@@ -31,7 +31,15 @@ import {
   type AttemptFacts,
   type ExamSummary,
 } from "@/lib/exam-rules";
+import { examsOf } from "@/lib/exam-content";
 import { isGuestUser } from "@/lib/guest";
+import {
+  DEFAULT_ROADMAP_ID,
+  getRoadmap,
+  roadmapOfId,
+  type Roadmap,
+  type RoadmapId,
+} from "@/lib/roadmaps";
 
 export type { ExamState, ExamSummary } from "@/lib/exam-rules";
 
@@ -79,6 +87,8 @@ export type NodeSummary = {
 };
 
 export type Graph = {
+  /** The roadmap this graph is of. A graph never spans two. */
+  roadmap: Roadmap;
   nodes: NodeSummary[];
   byId: Map<string, NodeSummary>;
   /** Node to resume: most recently opened and not yet passed. */
@@ -191,10 +201,20 @@ export async function buildGraph(
   userId: string | null,
   entryTrack: EntryTrack | null = null,
   now: Date = new Date(),
+  roadmapId: RoadmapId = DEFAULT_ROADMAP_ID,
 ): Promise<Graph> {
+  const roadmap = getRoadmap(roadmapId);
+
+  // Entry tracks belong to the first roadmap: "practitioner" is a claim about
+  // classical ML, and says nothing about anything on another roadmap.
+  if (roadmapId !== DEFAULT_ROADMAP_ID) entryTrack = null;
+
+  // Prerequisites, checklist items and questions are loaded for every roadmap
+  // and matched to this roadmap's nodes by id below. Filtering them in SQL
+  // would save little and cost three joins.
   const [allNodes, allPrereqs, checklistCounts, questionCounts] =
     await Promise.all([
-      db.select().from(nodes),
+      db.select().from(nodes).where(eq(nodes.roadmap, roadmapId)),
       db.select().from(nodePrereqs),
       db.select({ id: nodeChecklist.id, nodeId: nodeChecklist.nodeId }).from(nodeChecklist),
       db.select({ id: nodeQuestions.id, nodeId: nodeQuestions.nodeId }).from(nodeQuestions),
@@ -323,7 +343,7 @@ export async function buildGraph(
     ? allNodes.find((n) => n.id === ENTRY_TRACK_START_NODE[entryTrack])
     : undefined;
 
-  const loadedExams = await loadAllExamsCached();
+  const loadedExams = examsOf(await loadAllExamsCached(), roadmapId);
   const exams = deriveExamSummaries({
     exams: loadedExams,
     nodes: allNodes,
@@ -392,6 +412,7 @@ export async function buildGraph(
     .sort((a, b) => b.openedAt!.getTime() - a.openedAt!.getTime())[0];
 
   return {
+    roadmap,
     nodes: summaries,
     byId: new Map(summaries.map((n) => [n.id, n])),
     resumeNodeId: resumeCandidate?.id ?? null,
@@ -421,7 +442,12 @@ export async function assertNodeUnlocked(
   entryTrack: EntryTrack | null,
   nodeId: string,
 ): Promise<void> {
-  const graph = await buildGraph(userId, entryTrack);
+  const graph = await buildGraph(
+    userId,
+    entryTrack,
+    new Date(),
+    roadmapOfId(nodeId).id,
+  );
   const state = graph.byId.get(nodeId)?.state;
 
   if (isLockedState(state)) {
@@ -441,16 +467,6 @@ export type PhaseSummary = {
   reachable: number;
 };
 
-export const PHASE_NAMES: Record<number, string> = {
-  0: "Tooling floor",
-  1: "Math on demand",
-  2: "Supervised learning",
-  3: "Unsupervised and feature work",
-  4: "Deep learning",
-  5: "Applied LLM",
-  6: "Ship it",
-  7: "Capstone",
-};
 
 export function summarisePhases(graph: Graph): PhaseSummary[] {
   const byPhase = new Map<number, NodeSummary[]>();
@@ -464,7 +480,7 @@ export function summarisePhases(graph: Graph): PhaseSummary[] {
     .sort(([a], [b]) => a - b)
     .map(([phase, list]) => ({
       phase,
-      name: PHASE_NAMES[phase] ?? `Phase ${phase}`,
+      name: graph.roadmap.phaseNames[phase] ?? `Phase ${phase}`,
       total: list.length,
       passed: list.filter((n) => n.state === "passed").length,
       published: list.filter((n) => n.status === "published").length,

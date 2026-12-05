@@ -3,6 +3,7 @@ import { Check, Lock, PenLine } from "lucide-react";
 
 import type { NodeSummary } from "@/lib/progress";
 import { cn } from "@/lib/utils";
+import { localNodeId } from "@/lib/roadmaps";
 
 /**
  * One node on the map.
@@ -34,11 +35,11 @@ export function NodeTile({ node }: { node: NodeSummary }) {
         node.state === "hidden" && "opacity-35",
         isPlanned && "border-dashed",
       )}
-      aria-label={`${node.id} ${node.title}, ${node.state.replace("_", " ")}`}
+      aria-label={`${localNodeId(node.id)} ${node.title}, ${node.state.replace("_", " ")}`}
     >
       <div className="flex items-center gap-2">
         <span className="text-muted-foreground font-mono text-[0.7rem]">
-          {node.id}
+          {localNodeId(node.id)}
         </span>
 
         <span className="ml-auto flex items-center gap-1">

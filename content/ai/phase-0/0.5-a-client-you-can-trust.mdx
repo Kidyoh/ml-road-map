@@ -1,0 +1,15 @@
+---
+id: "ai-0.5"
+phase: 0
+order_index: 5
+title: "A client you can trust"
+slug: a-client-you-can-trust
+prereqs: ["ai-0.3", "ai-0.4"]
+status: planned
+goal: "Wrap model calls in a small client with timeouts, retries, streaming and a log of every request, so that any result you report later can be reproduced."
+notes: "Proposed session: Build the wrapper the rest of the roadmap uses: one function, a JSONL call log, a replay command. Proposed checkpoint: Replay a logged call and show the stored and replayed requests are byte-identical; a timeout fires at the configured second."
+---
+
+**Proposed session.** Build the wrapper the rest of the roadmap uses: one function, a JSONL call log, a replay command.
+
+**Proposed checkpoint.** Replay a logged call and show the stored and replayed requests are byte-identical; a timeout fires at the configured second.

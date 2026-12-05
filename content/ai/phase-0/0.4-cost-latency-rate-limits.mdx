@@ -1,0 +1,15 @@
+---
+id: "ai-0.4"
+phase: 0
+order_index: 4
+title: "Cost, latency and rate limits"
+slug: cost-latency-rate-limits
+prereqs: ["ai-0.2"]
+status: planned
+goal: "Compute what a call cost from its usage numbers, measure time to first token and total latency, and get through a rate limit without losing work."
+notes: "Proposed session: Instrument 50 calls: price each one, record time to first token and total time, then drive the API into a 429 and recover with backoff. Proposed checkpoint: Cost of the batch to four decimal places, p50 and p95 latency, and zero dropped requests after the rate limit."
+---
+
+**Proposed session.** Instrument 50 calls: price each one, record time to first token and total time, then drive the API into a 429 and recover with backoff.
+
+**Proposed checkpoint.** Cost of the batch to four decimal places, p50 and p95 latency, and zero dropped requests after the rate limit.

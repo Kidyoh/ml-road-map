@@ -237,6 +237,20 @@ Phase 4 onward will need a local CLI runner instead — Pyodide cannot carry PyT
 
 ---
 
+### M6.6 — A second roadmap: AI Engineering (added after the original plan)
+
+The app became multi-roadmap. `lib/roadmaps.ts` is the registry; content,
+`nodes.roadmap`, graph derivation, exams and the map are all scoped by roadmap,
+and prerequisites may not cross between roadmaps. The ML roadmap keeps its ids,
+URLs and Phase 5 unchanged.
+
+AI Engineering is for software developers with no ML background and goes deeper
+than ML Phase 5: how models behave, prompting as engineering, evals, retrieval,
+tools and agents, model choice and fine-tuning, production, capstone. It ships
+first as an outline of 40 planned nodes under `content/ai/`. Nodes are written,
+and its exams added, only after the outline is approved. The non-negotiables in
+section 2 apply to it unchanged.
+
 ## 8. Risks
 
 **Content stalls at M5.** By far the most likely failure. Mitigation: ship publicly at the end of phase 1 with an honest "phases 0–1 available now" banner. A live partial roadmap beats a private complete one that never launches.

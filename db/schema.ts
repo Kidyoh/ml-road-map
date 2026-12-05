@@ -161,6 +161,13 @@ export const verificationTokens = pgTable(
 export const nodes = pgTable("nodes", {
   /** The content id from frontmatter, e.g. "2.3". Stable across reseeds. */
   id: text("id").primaryKey(),
+  /**
+   * Which roadmap this node is on (lib/roadmaps.ts). Always what the id prefix
+   * already says - "ai-2.3" is on "ai" - and kept as a column so one roadmap's
+   * graph can be loaded without parsing ids in SQL. The default is the first
+   * roadmap, which is every row that existed before there was a second.
+   */
+  roadmap: text("roadmap").notNull().default("ml"),
   phase: integer("phase").notNull(),
   orderIndex: integer("order_index").notNull(),
   title: text("title").notNull(),

@@ -1,0 +1,15 @@
+---
+id: "ai-3.4"
+phase: 3
+order_index: 4
+title: "Reranking"
+slug: reranking
+prereqs: ["ai-3.3"]
+status: planned
+goal: "Add a second-stage ranker to a retrieval pipeline and decide from measured gain and added latency whether it earns its place."
+notes: "Proposed session: Retrieve 50 candidates, rerank to 5, and compare against retrieving 5 directly. Proposed checkpoint: Recall@5 and MRR with and without the reranker, and the latency it adds per query."
+---
+
+**Proposed session.** Retrieve 50 candidates, rerank to 5, and compare against retrieving 5 directly.
+
+**Proposed checkpoint.** Recall@5 and MRR with and without the reranker, and the latency it adds per query.

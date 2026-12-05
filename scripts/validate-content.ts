@@ -21,9 +21,11 @@ import {
   ExamContentError,
   isFinalExam,
   isPhaseExam,
+  examsOf,
   loadAllExams,
   type LoadedExam,
 } from "../lib/exam-content";
+import { ROADMAPS, roadmapOfId } from "../lib/roadmaps";
 import { gradeResponse, normaliseText } from "../lib/exam-schema";
 
 const STRICT = process.argv.includes("--strict");
@@ -82,7 +84,14 @@ function checkPrereqs(nodes: LoadedNode[], byId: Map<string, string>) {
     }
 
     for (const prereq of prereqs) {
-      if (!byId.has(prereq)) {
+      if (roadmapOfId(prereq).id !== node.roadmap) {
+        // A roadmap is a closed graph: its map, progress and exams are all
+        // derived from its own nodes, so an edge out of it could never unlock.
+        error(
+          node.filePath,
+          `prereq "${prereq}" belongs to another roadmap - prerequisites cannot cross roadmaps`,
+        );
+      } else if (!byId.has(prereq)) {
         graphIssue(
           node.filePath,
           `prereq "${prereq}" does not exist${STRICT ? "" : " yet"}`,
@@ -195,11 +204,11 @@ function checkResources(nodes: LoadedNode[]) {
  * graph says otherwise. Worth reporting, because it is the honest measure of how
  * much of the roadmap is actually walkable.
  */
-function reportCoverage(nodes: LoadedNode[]) {
+function reportCoverage(name: string, nodes: LoadedNode[]) {
   const published = nodes.filter((n) => isPublished(n.frontmatter));
   const planned = nodes.length - published.length;
   console.log(
-    `\n${published.length} published, ${planned} planned (${nodes.length} total).`,
+    `\n${name}: ${published.length} published, ${planned} planned (${nodes.length} total).`,
   );
 }
 
@@ -341,20 +350,36 @@ async function main() {
   }
 
   if (nodes.length === 0) {
-    console.error("\nNo content found under content/phase-*/.\n");
+    console.error("\nNo content found under content/.\n");
     process.exit(1);
   }
 
   const byId = checkUniqueness(nodes);
   checkPrereqs(nodes, byId);
   checkCycles(nodes);
-  checkReachability(nodes);
+  for (const roadmap of ROADMAPS) {
+    const mine = nodes.filter((n) => n.roadmap === roadmap.id);
+    if (mine.length > 0) checkReachability(mine);
+  }
   checkChecklists(nodes);
   checkResources(nodes);
-  reportCoverage(nodes);
+  for (const roadmap of ROADMAPS) {
+    reportCoverage(
+      roadmap.name,
+      nodes.filter((n) => n.roadmap === roadmap.id),
+    );
+  }
 
   try {
-    checkExams(await loadAllExams(), nodes);
+    const exams = await loadAllExams();
+    for (const roadmap of ROADMAPS) {
+      const mine = examsOf(exams, roadmap.id);
+      if (mine.length === 0) continue;
+      checkExams(
+        mine,
+        nodes.filter((n) => n.roadmap === roadmap.id),
+      );
+    }
   } catch (err) {
     if (!(err instanceof ExamContentError)) throw err;
     for (const issue of err.issues) error(issue.filePath, issue.message);

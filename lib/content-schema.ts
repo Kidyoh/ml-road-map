@@ -19,8 +19,11 @@ export const RESOURCE_COSTS = ["free", "paid"] as const;
 
 export const DIFFICULTIES = ["easy", "medium", "hard"] as const;
 
-/** Content ids look like "0.1" or "2.3". Phase, dot, index. */
-export const NODE_ID_PATTERN = /^\d+\.\d+$/;
+/**
+ * Content ids look like "0.1" or "2.3": phase, dot, index. A roadmap other
+ * than the first prefixes its ids - "ai-2.3" - see lib/roadmaps.ts.
+ */
+export const NODE_ID_PATTERN = /^(?:[a-z]+-)?\d+\.\d+$/;
 
 const nonEmpty = (label: string) =>
   z.string().trim().min(1, `${label} must not be empty`);

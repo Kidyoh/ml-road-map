@@ -18,7 +18,11 @@ import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { certificates, examAttempts } from "@/db/schema";
-import { loadAllExamsCached, type LoadedExam } from "@/lib/exam-content";
+import {
+  examsOf,
+  loadAllExamsCached,
+  type LoadedExam,
+} from "@/lib/exam-content";
 import {
   attemptStatus,
   buildPaper,
@@ -27,15 +31,13 @@ import {
   SUBMIT_GRACE_MS,
   type AttemptStatus,
 } from "@/lib/exam-rules";
-import { FINAL_EXAM_ID, type ExamAnswer } from "@/lib/exam-schema";
+import type { ExamAnswer } from "@/lib/exam-schema";
 import { isGuestUser } from "@/lib/guest";
 import { buildGraph, type EntryTrack, type Graph } from "@/lib/progress";
+import { DEFAULT_ROADMAP_ID } from "@/lib/roadmaps";
 import { emitStruggle } from "@/lib/struggle";
 
 type AttemptRow = typeof examAttempts.$inferSelect;
-
-/** The capstone. A certificate needs it passed as well as the final exam. */
-export const CAPSTONE_NODE_ID = "7.1";
 
 /* ------------------------------------------------------------------ views */
 
@@ -207,11 +209,13 @@ export async function startAttempt(
   now: Date = new Date(),
   rand: () => number = Math.random,
 ): Promise<{ attemptId: string }> {
-  const exams = await loadAllExamsCached();
-  const exam = exams.find((e) => e.slug === slug);
+  const everyExam = await loadAllExamsCached();
+  const exam = everyExam.find((e) => e.slug === slug);
   if (!exam) throw new ExamError(`No exam "${slug}"`);
 
-  const graph = await buildGraph(userId, entryTrack, now);
+  // A final draws from its own roadmap's phase exams, never another's.
+  const exams = examsOf(everyExam, exam.roadmap);
+  const graph = await buildGraph(userId, entryTrack, now, exam.roadmap);
   const summary = graph.examById.get(exam.id);
   if (!summary) throw new ExamError(`No exam "${slug}"`);
 
@@ -382,9 +386,10 @@ export type CertificateStatus =
   | { eligible: false; missing: string[] };
 
 /**
- * Derived, like everything else: the final exam passed, and the capstone
- * passed by the learner rather than assumed by an entry track. The shared
- * guest account is excluded - it is several people, with every lock removed.
+ * Derived, like everything else: the graph's roadmap has its final exam
+ * passed, and its capstone passed by the learner rather than assumed by an
+ * entry track. The shared guest account is excluded - it is several people,
+ * with every lock removed.
  */
 export function certificateStatus(
   graph: Graph,
@@ -396,13 +401,13 @@ export function certificateStatus(
     return { eligible: false, missing: ["Certificates need a personal account."] };
   }
 
-  const final = graph.examById.get(FINAL_EXAM_ID);
+  const final = graph.exams.find((e) => e.kind === "final");
   if (!final) missing.push("There is no final exam yet.");
   else if (final.state !== "passed") missing.push("Pass the final exam.");
 
-  const capstone = graph.byId.get(CAPSTONE_NODE_ID);
+  const capstone = graph.byId.get(graph.roadmap.capstoneNodeId);
   if (!capstone || capstone.state !== "passed" || capstone.assumedPassed) {
-    missing.push("Pass the capstone (node 7.1).");
+    missing.push("Pass the capstone.");
   }
 
   return missing.length === 0 ? { eligible: true } : { eligible: false, missing };
@@ -498,7 +503,9 @@ export async function loadCertificate(id: string): Promise<CertificateView | nul
     id: cert.id,
     name: cert.name,
     issuedAt: cert.issuedAt,
-    exams: exams.flatMap((exam) => {
+    // The certificate is the first roadmap's. Another roadmap gets its own
+    // when it has a final exam and a capstone to earn it with.
+    exams: examsOf(exams, DEFAULT_ROADMAP_ID).flatMap((exam) => {
       const pass = passByExam.get(exam.id);
       if (!pass || pass.correct === null || !pass.submittedAt) return [];
       return [

@@ -1,0 +1,15 @@
+---
+id: "ai-2.4"
+phase: 2
+order_index: 4
+title: "A regression harness"
+slug: a-regression-harness
+prereqs: ["ai-2.2"]
+status: planned
+goal: "Run the whole eval set from one command, in CI, with a pass threshold - so a prompt or model change that makes things worse fails a build instead of reaching a user."
+notes: "Proposed session: Wire the golden set and graders into a test runner with caching and a threshold, then break the prompt on purpose and watch it go red. Proposed checkpoint: The score before and after the deliberate break, the threshold, and the wall-clock time and cost of one full run."
+---
+
+**Proposed session.** Wire the golden set and graders into a test runner with caching and a threshold, then break the prompt on purpose and watch it go red.
+
+**Proposed checkpoint.** The score before and after the deliberate break, the threshold, and the wall-clock time and cost of one full run.

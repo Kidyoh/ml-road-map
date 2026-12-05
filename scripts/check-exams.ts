@@ -107,8 +107,8 @@ async function main() {
     expect("exam-0 state", graph.examById.get("exam-0")?.state, "locked");
     expect("starting a locked exam is refused", await throws(() => startAttempt(TEST_USER_ID, null, "phase-0", now)), true);
 
-    const phaseZero = (await db.select().from(nodes).where(eq(nodes.phase, 0))).map((n) => n.id);
-    const phaseOne = (await db.select().from(nodes).where(eq(nodes.phase, 1))).map((n) => n.id);
+    const phaseZero = (await db.select().from(nodes).where(and(eq(nodes.roadmap, "ml"), eq(nodes.phase, 0)))).map((n) => n.id);
+    const phaseOne = (await db.select().from(nodes).where(and(eq(nodes.roadmap, "ml"), eq(nodes.phase, 1)))).map((n) => n.id);
     for (const id of phaseZero) await passNode(id);
 
     console.log("\nevery phase 0 node passed");

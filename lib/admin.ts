@@ -125,6 +125,9 @@ export async function nodeFunnel(): Promise<NodeFunnelRow[]> {
         orderIndex: nodes.orderIndex,
       })
       .from(nodes)
+      // The per-node table is the first roadmap's; other roadmaps have no
+      // written nodes to report on yet.
+      .where(eq(nodes.roadmap, "ml"))
       .orderBy(nodes.phase, nodes.orderIndex),
 
     db
@@ -366,11 +369,15 @@ export async function learnerDetail(userId: string) {
 
 /** Phase 0 completion - the build plan's kill criterion, as one number. */
 export async function phaseZeroFunnel() {
+  // The kill criterion was written for the first roadmap, and a second
+  // roadmap's phase 0 must not dilute it.
+  const mlPhaseZero = and(eq(nodes.roadmap, "ml"), eq(nodes.phase, 0));
+
   const [phaseZeroNodes, learnerCount, started, perUserPassed] = await Promise.all([
     db
       .select({ id: nodes.id })
       .from(nodes)
-      .where(eq(nodes.phase, 0)),
+      .where(mlPhaseZero),
 
     db.select({ id: users.id }).from(users),
 
@@ -378,14 +385,14 @@ export async function phaseZeroFunnel() {
       .select({ key: nodeProgress.userId })
       .from(nodeProgress)
       .innerJoin(nodes, eq(nodes.id, nodeProgress.nodeId))
-      .where(and(eq(nodes.phase, 0), isNotNull(nodeProgress.openedAt)))
+      .where(and(mlPhaseZero, isNotNull(nodeProgress.openedAt)))
       .groupBy(nodeProgress.userId),
 
     db
       .select({ key: nodeProgress.userId, n: sql<number>`count(*)::int` })
       .from(nodeProgress)
       .innerJoin(nodes, eq(nodes.id, nodeProgress.nodeId))
-      .where(and(eq(nodes.phase, 0), isNotNull(nodeProgress.completedAt)))
+      .where(and(mlPhaseZero, isNotNull(nodeProgress.completedAt)))
       .groupBy(nodeProgress.userId),
   ]);
 
