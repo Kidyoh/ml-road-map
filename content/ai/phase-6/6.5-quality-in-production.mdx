@@ -5,11 +5,291 @@ order_index: 5
 title: "Quality in production"
 slug: quality-in-production
 prereqs: ["ai-6.2", "ai-2.5"]
-status: planned
+status: "published"
 goal: "Keep measuring quality after launch - sampled online evals, user feedback, drift checks - and turn production failures back into golden-set items."
-notes: "Proposed session: Score a sample of logged traffic with the judge from 2.3, wire in thumbs-down feedback, and add the worst cases to the regression set. Proposed checkpoint: Online score versus offline score, the gap between them, and the number of new regression items added."
+resources:
+  primary:
+    name: "Hamel Husain - Your AI Product Needs Evals"
+    url: "https://hamel.dev/blog/posts/evals/"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "What We Learned from a Year of Building with LLMs"
+    url: "https://applied-llms.org/"
+    type: "article"
+    cost: "free"
+session:
+  brief: "Treat the 100 outputs in judge-labels.jsonl as a sample of Quillhaven's production traffic, scored by a person and by two versions of a model judge, and compare it with the offline golden-set result in eval-runs.jsonl. Measure the gap, put an error bar on it, and see which judge would have hidden it. Then build the loop on your own system: sample traces, judge them, collect thumbs-down feedback joined to trace ids, and promote real failures into your regression set."
+  dataset: "/datasets/ai/judge-labels.jsonl"
+  difficulty: "medium"
+checklist:
+  - "Offline, prompt v2 passes 65 of the 80 golden items in eval-runs.jsonl, a pass rate of 0.8125"
+  - "On the 100 production outputs, judge_v2 passes 63, the human grader passes 61 and judge_v1 passes 75"
+  - "The offline-minus-online gap is 0.1825 measured with judge_v2, 0.2025 with the human labels, and only 0.0625 with judge_v1"
+  - "The 95% margin of error on 63 passes out of 100 is plus or minus 0.095, computed as 1.96 x sqrt(p(1-p)/n), and I can state whether the judge_v2 gap is larger than the combined margin of both samples (0.128)"
+  - "The first 20 rows of the file have 18 human passes (0.90) against 0.61 for all 100, which is why my sampler draws at random with a fixed seed and does not take the most recent N"
+  - "judge_v2 fails 37 outputs; the human confirms 33 of them and overrules 4 (O-010, O-034, O-062, O-064), and 6 outputs the human failed were passed by the judge"
+  - "On my own system I judged a seeded random sample of at least 50 traces and recorded the online score, the offline score, the gap and the margin of error"
+  - "I hand-labelled at least 20 of those sampled outputs myself and recorded the judge's agreement with me on production data, next to its agreement on the golden set from node 2.3"
+  - "A thumbs-down request stores the trace id, and one command prints the full trace for a given feedback row; I ran it for 3 feedback rows"
+  - "I added at least 5 regression items taken from production failures, each with a cause tag and an expected output I wrote myself, and my harness run count went up by exactly that number"
+questions:
+  - prompt: "The golden set says 0.81 and the production sample says 0.63. Give three different explanations for a gap like this and say how you would tell them apart."
+    answer_key: >-
+      First, the inputs differ. A golden set is a frozen sample of what you
+      expected users to send, written before launch. Production contains what
+      they actually send: other languages, longer and messier text, questions
+      outside the intended scope, several requests in one message. To test
+      this, tag the failing production outputs with causes as in node 2.5 and
+      ask whether each cause is represented in the golden set at all. If the
+      largest production cause has no golden items, the golden set is
+      unrepresentative, and the fix is to add items, not to change the prompt.
+      Second, the system differs. The offline harness may run a different
+      prompt version, model version, retrieval index or context limit from the
+      one deployed, or production may apply timeouts and truncation the
+      harness never hits. The traces from node 6.2 settle this: compare the
+      prompt version and model on a production trace with the harness
+      configuration, and replay a few failing production inputs through the
+      harness. If they pass offline and fail online, the environments differ.
+      Third, the measurement differs. Offline items may be graded by code
+      against known answers, while production is graded by a judge with no
+      reference answer, and the judge may be stricter or simply wrong. Check by
+      hand-labelling a subset of the production sample: here the human rate is
+      0.61 against the judge's 0.63, so the judge is not the explanation. Only
+      after ruling out the second and third should you conclude the first,
+      which is the common one.
+  - prompt: "With judge_v1 the same production sample scores 0.75 and the gap nearly disappears. Explain from the label counts what went wrong, and what you must keep doing to trust any judge on production traffic."
+    answer_key: >-
+      judge_v1 passes 75 outputs where the human passes 61. The difference is
+      almost entirely one kind of error: it passes 18 outputs the human
+      failed, and fails only 4 the human passed. It is lenient. Its raw
+      agreement with the human is 0.78, which sounds usable, but 61% of the
+      outputs are passes, so a judge inclined to say pass agrees often by
+      default; Cohen's kappa, which corrects for that, is 0.506. judge_v2
+      agrees on 0.90 with a kappa of 0.788 and makes 6 lenient errors and 4
+      strict ones, which nearly cancel, and that is why its 0.63 lands close to
+      the human 0.61. A lenient judge is the dangerous kind in production
+      because its errors all point the same way: the dashboard reads 0.75, the
+      gap to offline is six points and inside the noise, and nobody
+      investigates a real twenty-point drop. Trusting a judge online needs
+      three habits. Measure it against human labels on production samples and
+      not only on the golden set, since production inputs are where the judge
+      is weakest too. Keep doing that on a schedule, a few dozen hand labels
+      each week, because the judge is a model behind an API and can change
+      when the provider updates it; pin its version. And report the two kinds
+      of error separately, since a judge with balanced errors gives a usable
+      rate while one with lopsided errors gives a biased one, however high the
+      agreement.
+  - prompt: "Two percent of responses get a thumbs-down and almost none get a thumbs-up. What can you conclude from explicit feedback, what can you not, and what other signals would you collect?"
+    answer_key: >-
+      You cannot read it as a quality rate. Most users never click either
+      button, so the 2% is a floor on dissatisfaction among the few who
+      respond, and those few are not a random sample: people click when they
+      are annoyed, when the failure is obvious to them, and when the button is
+      near the cursor. Failures the user cannot detect, such as a confident
+      wrong refund limit, produce no thumbs-down at all, so explicit feedback
+      under-reports exactly the errors that matter most. What it is good for is
+      finding cases. Each thumbs-down is a pointer to a trace that a real
+      person thought was bad, which makes it the cheapest source of
+      regression-set candidates, and a change in its rate over time is a
+      useful alarm even though its level means little. Because it is sparse,
+      add implicit signals, which every request produces. For a drafting
+      feature, how much the agent edited the draft before sending is the best
+      one available: an unedited draft is a pass, a rewritten one is a fail.
+      Others are whether the user asked again or regenerated, whether they
+      rephrased the same question, whether a conversation ended in escalation
+      to a person, and whether a cited source was opened. None is clean, and
+      each should be checked against hand labels once, but together with a
+      sampled judge score they give three independent views, and when two of
+      them move together the movement is probably real.
+  - prompt: "The judge and the human agree that 33 production outputs failed. Do you add all 33 to the golden set? Describe the path from a failed production trace to a regression item."
+    answer_key: >-
+      Not all 33, and not as they are. Start with error analysis from node
+      2.5: read every one and tag it with a cause. Thirty-three failures
+      usually reduce to a handful of causes, and the counts per cause decide
+      what to work on. From each cause promote a few items, choosing the
+      clearest and the most different from each other, so that one common
+      cause does not flood the set and turn the overall score into a measure
+      of that one problem. For each promoted item, take the input from the
+      trace, including the retrieved context or tool results if the failure
+      depends on them, and remove personal data, since a golden set lives in
+      the repository and a production trace should not. Then write the
+      expected output or the pass criteria by hand. The production output is
+      known to be wrong, and a model-written answer would only encode another
+      model's guess. Tag the item with its cause and its source trace. Confirm
+      the item fails in the harness before any fix; if it passes offline, the
+      offline environment differs from production and that is the real
+      finding. Then fix the largest cause, and watch the new items pass while
+      the old ones still do. Hold a few promoted items back from prompt
+      development as a check, as in node 2.1. Also look at the four outputs
+      the judge failed and the human passed, and the six the reverse: those
+      disagreements are free rubric improvements for the judge.
+reflection_prompt: "What was your gap between offline and online score, and which of the three explanations in question 1 turned out to be the main one? Which production failure surprised you most, and why was nothing like it in your golden set?"
+struggle_signals:
+  - "learner treats the offline golden-set score as the production quality number"
+  - "learner samples the most recent requests and not a random sample"
+  - "learner reports an online score with no margin of error"
+  - "learner trusts the judge online without hand-labelling any production outputs"
+  - "learner adds production failures to the golden set with model-written expected outputs"
 ---
 
-**Proposed session.** Score a sample of logged traffic with the judge from 2.3, wire in thumbs-down feedback, and add the worst cases to the regression set.
+## Why this node exists
 
-**Proposed checkpoint.** Online score versus offline score, the gap between them, and the number of new regression items added.
+Phase 2 gave you a golden set, graders, a judge and a regression harness. All of
+it runs before release, on inputs you chose. It answers one question: did this
+change make things worse on the cases I thought of?
+
+It cannot answer the question your users care about, which is how good the
+system is on what they actually send. Those are different populations. The
+golden set is frozen on the day you wrote it; traffic moves. The golden set
+over-represents cases you found interesting; traffic is mostly dull, with
+failures you never imagined scattered through it.
+
+So quality has to be measured again after launch, continuously, on real traffic.
+This node builds that measurement and the loop that feeds what it finds back
+into the golden set.
+
+## The session
+
+### 1. Offline against online
+
+Two files.
+
+[`eval-runs.jsonl`](/datasets/ai/eval-runs.jsonl) is the regression harness from
+node 2.4: 80 golden items, pass or fail for prompt versions v1 and v2. Version
+v2 is deployed. Compute its pass rate. This is the **offline** score.
+
+[`judge-labels.jsonl`](/datasets/ai/judge-labels.jsonl) you met in node 2.3
+(Using a model as a judge, and checking it). Treat it now as what it would be in
+production: 100 responses sampled from live traffic, each scored pass or fail by
+a person (`human`) and by two versions of a model judge. Compute the pass rate
+under each of the three. These are **online** scores.
+
+| | Passes | Rate | Gap to offline |
+|---|---|---|---|
+| Offline, v2 on golden set | of 80 | | - |
+| Online, human | of 100 | | |
+| Online, judge_v2 | of 100 | | |
+| Online, judge_v1 | of 100 | | |
+
+The gap is the finding. The system is noticeably worse on real traffic than on
+its own test set, which is the usual direction.
+
+### 2. Is the gap real?
+
+A hundred samples is not many. For a pass rate p measured on n samples, the 95%
+margin of error is about
+
+```
+1.96 x sqrt(p x (1 - p) / n)
+```
+
+Compute it for the judge_v2 score. The offline score has a margin of its own,
+since 80 items is a sample too; combine the two as the square root of the sum of
+squares. If the gap is larger than the combined margin, it is unlikely to be
+sampling luck.
+
+Then see what a careless sample does. Compute the human pass rate on only the
+first 20 rows. A sample must be random - seeded, so it can be reproduced - and
+drawn across the whole period. "The latest twenty" is a sample of one afternoon.
+
+### 3. Which judge would have told you?
+
+Look at the judge_v1 row of your table. With that judge on the dashboard, the
+gap is small enough to ignore.
+
+Build the confusion table for each judge against the human, as in node 2.3, and
+find the cell that explains the difference. Question 2 asks for it.
+
+Then split judge_v2's failures: how many does the human confirm, how many does
+the human overrule, and how many human-failed outputs did the judge let through?
+The confirmed ones are candidates for the regression set. The disagreements are
+material for the judge's rubric.
+
+### 4. Sample and judge your own traffic
+
+Now your system. If it has no real users yet, generate traffic the honest way:
+ask three people to use it for ten minutes each without telling them what it is
+good at. Do not write the inputs yourself; you wrote the golden set, and you
+would write it again.
+
+From the traces of node 6.2, draw a seeded random sample of at least 50
+requests. Run your judge from node 2.3 over them. Record the online score, the
+margin, and the gap to your offline score.
+
+Hand-label at least 20 of the sample yourself and compare with the judge. A
+judge validated on golden-set outputs has not been validated on production
+outputs.
+
+### 5. Wire in feedback
+
+Add a thumbs-down control, or the equivalent endpoint. The one requirement is
+that the feedback row stores the **trace id**. Feedback that cannot be joined to
+the request that caused it is a count, and a count cannot be debugged.
+
+Write the command that takes a feedback row and prints its trace.
+
+Add one implicit signal as well, whichever fits the feature: the edit distance
+between a draft and what was sent, a regenerate click, a repeated question,
+an escalation to a person.
+
+### 6. Close the loop
+
+Take the failures you now have - judged fails you confirmed, and thumbs-downs -
+and run error analysis on them exactly as in node 2.5 (Error analysis): read,
+tag a cause, count.
+
+Promote at least five into the regression set. For each one:
+
+1. Copy the input from the trace. Remove personal data.
+2. Write the expected output or pass criteria yourself.
+3. Tag the cause and the source trace id.
+4. Run the harness and confirm the new item **fails**. If it passes offline,
+   your harness is not running what production runs, and you have found
+   something more important than the item.
+
+## Three kinds of drift
+
+Quality can fall with no deploy on your side. Watch for it in three places.
+
+| What drifts | Cheap check |
+|---|---|
+| **Inputs**: users, topics, languages, lengths change | weekly distribution of input length, language, category; share of out-of-scope questions |
+| **Outputs**: the system's behaviour shifts | refusal rate, invalid-JSON rate, mean output length, share of answers with citations |
+| **The model**: a provider updates what an alias points to | pin the model version; run the golden set on a schedule, not only on deploys |
+
+None of these needs a judge. They are counts over traces, and a sudden change in
+any of them is a reason to pull a sample and read it.
+
+## How much to sample
+
+Scoring everything is rarely worth it: the judge call often costs as much as the
+request did. The margin formula tells you what you are buying. At p near 0.6,
+100 samples give plus or minus about 0.10, 400 give about 0.05, and 1,600 give
+about 0.024. Halving the error costs four times the samples.
+
+Sample by feature, not across the whole product, or the busiest feature drowns
+the rest. And always include every request with negative feedback in the review
+queue, in addition to the random sample, but keep them out of the score: they
+are not random.
+
+## Common walls
+
+**Online and offline scores match exactly.** Be suspicious. Either your traffic
+is the golden set, because you wrote both, or the judge is lenient.
+
+**The judge fails things you think are fine.** Good. Decide who is right case by
+case; that is how the rubric improves.
+
+**No one clicks thumbs-down.** Normal. That is why step 5 asks for an implicit
+signal too.
+
+**The new regression items pass immediately.** The harness and production
+differ in prompt version, model, retrieval index or truncation. Compare a
+production trace with a harness trace, span by span.
+
+## Before you move on
+
+You now have every part: prompts, retrieval, tools, evals, traces, budgets,
+guards and a feedback loop. Node 6.6 (The system view) asks you to draw them as
+one system and find out, by switching each off, which ones are doing any work.

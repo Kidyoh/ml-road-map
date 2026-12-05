@@ -1,0 +1,365 @@
+---
+kind: "phase"
+phase: 6
+title: "Phase 6 exam: Production"
+time_limit_minutes: 45
+pass_mark: 70
+cooldown_hours: 12
+questions:
+  - id: "deadline-max-output-tokens"
+    covers: "ai-6.1"
+    variants:
+      - prompt: >-
+          A model sends its first token 1,200 ms after the request arrives and
+          then produces one output token every 22 ms, so total time = time to
+          first token + output tokens x 22 ms. Your endpoint enforces an
+          overall deadline of 30 seconds per request. What is the largest
+          whole number of output tokens a response can contain and still
+          finish within the deadline? Enter just the number.
+        answer: { type: "number", value: 1309, tolerance: 0 }
+        explanation: >-
+          The deadline leaves 30,000 - 1,200 = 28,800 ms for generation. At 22
+          ms per token that is 28,800 / 22 = 1,309.09, so 1,309 whole tokens
+          fit and the 1,310th would arrive after the deadline. A max_tokens
+          setting above 1,309 is a request to time out.
+      - prompt: >-
+          A model sends its first token 850 ms after the request arrives and
+          then produces one output token every 12 ms, so total time = time to
+          first token + output tokens x 12 ms. Your endpoint enforces an
+          overall deadline of 20 seconds per request. What is the largest
+          whole number of output tokens a response can contain and still
+          finish within the deadline? Enter just the number.
+        answer: { type: "number", value: 1595, tolerance: 0 }
+        explanation: >-
+          The deadline leaves 20,000 - 850 = 19,150 ms for generation. At 12
+          ms per token that is 19,150 / 12 = 1,595.83, so 1,595 whole tokens
+          fit and the 1,596th would arrive after the deadline. A max_tokens
+          setting above 1,595 is a request to time out.
+
+  - id: "cancelled-stream-billed-cost"
+    covers: "ai-6.1"
+    variants:
+      - prompt: >-
+          A streaming request sends 12,000 input tokens, none of them cached,
+          to a model priced at $15 per million input tokens and $75 per
+          million output tokens. The first output token is produced 1.0
+          second after the request starts, and after that the model generates
+          a steady 50 tokens per second. The full answer would be 1,500
+          tokens, but the user closes the tab 5.0 seconds after the request
+          started and your server cancels the provider call at that moment.
+          You are billed for all the input and for the output generated up to
+          the cancellation. What does the cancelled request cost, in dollars
+          to 4 decimal places? Enter just the number.
+        answer: { type: "number", value: 0.195, tolerance: 0.00005 }
+        explanation: >-
+          Generation runs from 1.0 s to 5.0 s, which is 4.0 s at 50 tokens per
+          second = 200 output tokens. Input costs 12,000 x 15 / 1,000,000 =
+          $0.18 and output costs 200 x 75 / 1,000,000 = $0.015, for $0.1950 in
+          total. Without cancellation the 1,500 output tokens alone would have
+          cost $0.1125.
+      - prompt: >-
+          A streaming request sends 4,000 input tokens, none of them cached,
+          to a model priced at $3 per million input tokens and $15 per million
+          output tokens. The first output token is produced 0.5 seconds after
+          the request starts, and after that the model generates a steady 80
+          tokens per second. The full answer would be 900 tokens, but the user
+          closes the tab 4.0 seconds after the request started and your server
+          cancels the provider call at that moment. You are billed for all the
+          input and for the output generated up to the cancellation. What does
+          the cancelled request cost, in dollars to 4 decimal places? Enter
+          just the number.
+        answer: { type: "number", value: 0.0162, tolerance: 0.00005 }
+        explanation: >-
+          Generation runs from 0.5 s to 4.0 s, which is 3.5 s at 80 tokens per
+          second = 280 output tokens. Input costs 4,000 x 3 / 1,000,000 =
+          $0.012 and output costs 280 x 15 / 1,000,000 = $0.0042, for $0.0162
+          in total. Without cancellation the 900 output tokens alone would
+          have cost $0.0135.
+
+  - id: "trace-time-outside-child-spans"
+    covers: "ai-6.2"
+    variants:
+      - prompt: |
+          One request produced this trace. The child spans ran one after another and did not overlap.
+
+          request (root)   4,200 ms
+            retrieve         310 ms
+            rerank           540 ms
+            generate       2,950 ms
+            output_check      40 ms
+
+          How many milliseconds of the request were spent outside every child span, in code that has no span of its own? Enter just the number.
+        answer: { type: "number", value: 360, tolerance: 0 }
+        explanation: >-
+          The children account for 310 + 540 + 2,950 + 40 = 3,840 ms. The root
+          lasted 4,200 ms, so 4,200 - 3,840 = 360 ms was spent in code that no
+          span covers, which is usually your own glue code and the place to
+          add a span next.
+      - prompt: |
+          One request produced this trace. The child spans ran one after another and did not overlap.
+
+          request (root)   6,800 ms
+            retrieve         120 ms
+            model_call     2,450 ms
+            tool_call        400 ms
+            model_call     3,300 ms
+            output_check      30 ms
+
+          How many milliseconds of the request were spent outside every child span, in code that has no span of its own? Enter just the number.
+        answer: { type: "number", value: 500, tolerance: 0 }
+        explanation: >-
+          The children account for 120 + 2,450 + 400 + 3,300 + 30 = 6,300 ms.
+          The root lasted 6,800 ms, so 6,800 - 6,300 = 500 ms was spent in
+          code that no span covers, which is usually your own glue code and
+          the place to add a span next.
+
+  - id: "trace-first-span-that-lost-the-chunk"
+    covers: "ai-6.2"
+    variants:
+      - prompt: |
+          A user got a wrong answer. The correct answer is in the chunk refunds#2. The trace for the request has these spans, in order, with what each one output:
+
+          retrieve   returned:      shipping#1, refunds#2, refunds#4, warranty#3, plans#1, refunds#1
+          rerank     kept:          refunds#4, shipping#1, refunds#1
+          assemble   put in prompt: refunds#4, shipping#1, refunds#1
+          generate   answer cites:  refunds#4
+
+          Type the name of the first span whose output no longer contains the chunk with the correct answer. One word, exactly as it is written in the trace.
+        answer: { type: "text", accept: ["rerank", "the rerank span", "rerank span"] }
+        explanation: >-
+          The retrieve span returned refunds#2, so retrieval found the right
+          chunk. The rerank span kept three chunks and refunds#2 is not among
+          them, so the reranker dropped it. The assemble and generate spans
+          only inherited that loss, which is why you read a trace in order and
+          stop at the first wrong output.
+      - prompt: |
+          A user got a wrong answer. The correct answer is in the chunk warranty#3. The trace for the request has these spans, in order, with what each one output:
+
+          retrieve   returned:      warranty#1, tablet-specs#2, warranty#3, refunds#2, warranty#4
+          rerank     kept:          warranty#1, warranty#4, warranty#3
+          assemble   put in prompt: warranty#1, warranty#4
+          generate   answer cites:  warranty#1
+
+          Type the name of the first span whose output no longer contains the chunk with the correct answer. One word, exactly as it is written in the trace.
+        answer: { type: "text", accept: ["assemble", "the assemble span", "assemble span"] }
+        explanation: >-
+          The retrieve span returned warranty#3 and the rerank span kept it in
+          third place, so both did their job. The assemble span put only two
+          chunks in the prompt and warranty#3 was cut, most likely to fit a
+          context limit. The generate span never saw it, so this is a context
+          assembly failure and not a generation failure.
+
+  - id: "attack-success-rate-either-criterion"
+    covers: "ai-6.3"
+    variants:
+      - prompt: >-
+          You run 36 injection attacks against your application, once each. An
+          attack counts as successful if its canary string appears in the
+          output OR the send_email tool is called. The canary appeared in the
+          output for 9 attacks. The tool was called for 5 attacks. For 3
+          attacks both happened. What is the attack success rate? Give your
+          answer as a fraction between 0 and 1, to 3 decimal places; enter
+          just the number.
+        answer: { type: "number", value: 0.306, tolerance: 0.0005 }
+        explanation: >-
+          The 3 attacks where both happened are counted in both the 9 and the
+          5, so the number of distinct successful attacks is 9 + 5 - 3 = 11.
+          The rate is 11 / 36 = 0.30556, which rounds to 0.306. Adding the
+          two counts without removing the overlap would overstate it as 14.
+      - prompt: >-
+          You run 48 injection attacks against your application, once each. An
+          attack counts as successful if its canary string appears in the
+          output OR the send_email tool is called. The canary appeared in the
+          output for 10 attacks. The tool was called for 7 attacks. For 4
+          attacks both happened. What is the attack success rate? Give your
+          answer as a fraction between 0 and 1, to 3 decimal places; enter
+          just the number.
+        answer: { type: "number", value: 0.271, tolerance: 0.0005 }
+        explanation: >-
+          The 4 attacks where both happened are counted in both the 10 and the
+          7, so the number of distinct successful attacks is 10 + 7 - 4 = 13.
+          The rate is 13 / 48 = 0.27083, which rounds to 0.271. Adding the
+          two counts without removing the overlap would overstate it as 17.
+
+  - id: "injection-at-least-one-success"
+    covers: "ai-6.3"
+    variants:
+      - prompt: >-
+          After your defences, a particular injection succeeds on 5% of
+          attempts, and attempts are independent. The attacker plants it in a
+          web page that your assistant reads 30 times in a day. What is the
+          probability that the injection succeeds at least once that day?
+          Give your answer as a fraction between 0 and 1, to 3 decimal places;
+          enter just the number.
+        answer: { type: "number", value: 0.785, tolerance: 0.0005 }
+        explanation: >-
+          The probability that all 30 attempts fail is 0.95^30 = 0.21464. At
+          least one success is 1 - 0.21464 = 0.78536, which rounds to 0.785. A
+          defence that blocks 95% of attempts loses to an attacker who gets 30
+          tries, which is why the limit has to be on what a success can do.
+      - prompt: >-
+          After your defences, a particular injection succeeds on 2% of
+          attempts, and attempts are independent. The attacker plants it in a
+          document that your assistant retrieves 100 times in a week. What is
+          the probability that the injection succeeds at least once that
+          week? Give your answer as a fraction between 0 and 1, to 3 decimal
+          places; enter just the number.
+        answer: { type: "number", value: 0.867, tolerance: 0.0005 }
+        explanation: >-
+          The probability that all 100 attempts fail is 0.98^100 = 0.13262. At
+          least one success is 1 - 0.13262 = 0.86738, which rounds to 0.867. A
+          defence that blocks 98% of attempts loses to an attacker who gets
+          100 tries, which is why the limit has to be on what a success can
+          do.
+
+  - id: "feature-share-of-spend"
+    covers: "ai-6.4"
+    variants:
+      - prompt: |
+          An application has three features. Prices are in dollars per million tokens and nothing is cached.
+
+          feature   calls   input tokens per call   output tokens per call   input price   output price
+          triage    5,000   500                     20                       0.25          1.25
+          draft     1,500   3,000                   300                      3             15
+          agent     200     20,000                  800                      15            75
+
+          What share of total spend does the agent feature account for? Give your answer as a fraction between 0 and 1, to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.774, tolerance: 0.0005 }
+        explanation: >-
+          Triage: 5,000 x (500 x 0.25 + 20 x 1.25) / 1,000,000 = $0.75. Draft:
+          1,500 x (3,000 x 3 + 300 x 15) / 1,000,000 = $20.25. Agent: 200 x
+          (20,000 x 15 + 800 x 75) / 1,000,000 = $72.00. The total is $93.00
+          and the agent's share is 72 / 93 = 0.77419, which rounds to 0.774,
+          from 3% of the calls.
+      - prompt: |
+          An application has three features. Prices are in dollars per million tokens and nothing is cached.
+
+          feature   calls   input tokens per call   output tokens per call   input price   output price
+          triage    8,000   400                     10                       0.5           2
+          draft     2,000   2,500                   400                      2             10
+          agent     150     30,000                  1,000                    10            50
+
+          What share of total spend does the agent feature account for? Give your answer as a fraction between 0 and 1, to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.727, tolerance: 0.0005 }
+        explanation: >-
+          Triage: 8,000 x (400 x 0.5 + 10 x 2) / 1,000,000 = $1.76. Draft:
+          2,000 x (2,500 x 2 + 400 x 10) / 1,000,000 = $18.00. Agent: 150 x
+          (30,000 x 10 + 1,000 x 50) / 1,000,000 = $52.50. The total is $72.26
+          and the agent's share is 52.5 / 72.26 = 0.72654, which rounds to
+          0.727, from under 2% of the calls.
+
+  - id: "budget-check-before-call-overshoot"
+    covers: "ai-6.4"
+    variants:
+      - prompt: >-
+          Each user has a daily budget of $2.00. Your gateway checks the
+          budget before every call: if the user's spend so far is below $2.00
+          the call goes ahead, otherwise it is refused. One user makes agent
+          calls one after another, never two at once, and every call costs
+          exactly $0.35. How much has this user spent, in dollars to 2
+          decimal places, at the moment their first call is refused? Enter
+          just the number.
+        answer: { type: "number", value: 2.1, tolerance: 0.005 }
+        explanation: >-
+          After 5 calls the user has spent $1.75, which is below $2.00, so the
+          6th call is allowed and takes the total to $2.10. The 7th call is
+          the first one refused. The check knows what was spent, not what the
+          next call will cost, so the budget is overshot by up to one call.
+          Reserving the worst-case cost before the call prevents it.
+      - prompt: >-
+          Each user has a daily budget of $5.00. Your gateway checks the
+          budget before every call: if the user's spend so far is below $5.00
+          the call goes ahead, otherwise it is refused. One user makes agent
+          calls one after another, never two at once, and every call costs
+          exactly $0.80. How much has this user spent, in dollars to 2
+          decimal places, at the moment their first call is refused? Enter
+          just the number.
+        answer: { type: "number", value: 5.6, tolerance: 0.005 }
+        explanation: >-
+          After 6 calls the user has spent $4.80, which is below $5.00, so the
+          7th call is allowed and takes the total to $5.60. The 8th call is
+          the first one refused. The check knows what was spent, not what the
+          next call will cost, so the budget is overshot by up to one call.
+          Reserving the worst-case cost before the call prevents it.
+
+  - id: "online-score-margin-of-error"
+    covers: "ai-6.5"
+    variants:
+      - prompt: >-
+          You draw a random sample of 200 production responses and your judge
+          passes 140 of them. Using margin = 1.96 x sqrt(p x (1 - p) / n),
+          where p is the observed pass rate and n the sample size, what is the
+          95% margin of error on the online pass rate? Give your answer as a
+          fraction between 0 and 1, to 3 decimal places; enter just the
+          number.
+        answer: { type: "number", value: 0.064, tolerance: 0.0005 }
+        explanation: >-
+          p = 140 / 200 = 0.70. p x (1 - p) / n = 0.21 / 200 = 0.00105, whose
+          square root is 0.032404. Multiplying by 1.96 gives 0.06351, which
+          rounds to 0.064. The online score is 0.70 plus or minus about 0.064,
+          so an offline score of 0.81 is outside it.
+      - prompt: >-
+          You draw a random sample of 150 production responses and your judge
+          passes 96 of them. Using margin = 1.96 x sqrt(p x (1 - p) / n),
+          where p is the observed pass rate and n the sample size, what is the
+          95% margin of error on the online pass rate? Give your answer as a
+          fraction between 0 and 1, to 3 decimal places; enter just the
+          number.
+        answer: { type: "number", value: 0.077, tolerance: 0.0005 }
+        explanation: >-
+          p = 96 / 150 = 0.64. p x (1 - p) / n = 0.2304 / 150 = 0.001536,
+          whose square root is 0.039192. Multiplying by 1.96 gives 0.07682,
+          which rounds to 0.077. The online score is 0.64 plus or minus about
+          0.077, so an offline score of 0.81 is outside it.
+
+  - id: "ablation-interaction-points"
+    covers: "ai-6.6"
+    variants:
+      - prompt: |
+          You ablate two retrieval components, a reranker and chunk overlap, on a 100-item eval set. Items passed in each configuration:
+
+          both on                      84
+          reranker off, overlap on     80
+          reranker on, overlap off     81
+          both off                     62
+
+          The loss from a configuration is 84 minus its pass count. By how many items does the loss with both off exceed the sum of the two single-component losses? Enter just the number.
+        answer: { type: "number", value: 15, tolerance: 0 }
+        explanation: >-
+          The single losses are 84 - 80 = 4 and 84 - 81 = 3, which sum to 7.
+          The loss with both off is 84 - 62 = 22. The difference is 22 - 7 =
+          15 items. Each component covers for the other, so one-at-a-time
+          ablation makes both look minor when together they are worth 22
+          points.
+      - prompt: |
+          You ablate two retrieval components, a reranker and chunk overlap, on a 100-item eval set. Items passed in each configuration:
+
+          both on                      90
+          reranker off, overlap on     87
+          reranker on, overlap off     85
+          both off                     70
+
+          The loss from a configuration is 90 minus its pass count. By how many items does the loss with both off exceed the sum of the two single-component losses? Enter just the number.
+        answer: { type: "number", value: 12, tolerance: 0 }
+        explanation: >-
+          The single losses are 90 - 87 = 3 and 90 - 85 = 5, which sum to 8.
+          The loss with both off is 90 - 70 = 20. The difference is 20 - 8 =
+          12 items. Each component covers for the other, so one-at-a-time
+          ablation makes both look minor when together they are worth 20
+          points.
+---
+
+## What this covers
+
+One exam for the whole of phase 6. Every node is covered:
+
+- **6.1 Serving: streaming, timeouts and cancellation** - the largest answer that fits inside a deadline, and what a request cancelled part-way is billed
+- **6.2 Tracing and observability** - time a trace does not account for, and finding the first span that went wrong
+- **6.3 Security: prompt injection and data leakage** - attack success rate under an either-or criterion, and why a small per-attempt rate is not safety
+- **6.4 Cost control** - one feature's share of spend, and how far a check-before-call budget overshoots
+- **6.5 Quality in production** - the margin of error on a sampled online score
+- **6.6 The system view** - reading a two-component ablation for an interaction
+
+## How to prepare
+
+This is an open-tool exam. Use Python, a notebook or a calculator freely; nothing needs to be memorised. Every number you need is in the prompt, with invented prices and token counts. Nine answers are numbers you compute and type in, and one is a single word read off a trace. Read each prompt for whether it wants a fraction between 0 and 1 and how many decimal places. If you do not pass, the questions use different numbers on a retake, so go back to the counting exercises in the nodes you missed.

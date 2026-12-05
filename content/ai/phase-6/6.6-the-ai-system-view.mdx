@@ -5,11 +5,290 @@ order_index: 6
 title: "The system view"
 slug: the-ai-system-view
 prereqs: ["ai-6.3", "ai-6.4", "ai-6.5", "ai-3.6"]
-status: planned
+status: "published"
 goal: "Draw the whole application - prompts, retrieval, tools, evals, traces, budgets, guards - and say for each part what breaks when it is removed."
-notes: "Proposed session: Write the architecture and a failure-mode table for the system built so far, then remove one component at a time and measure. Proposed checkpoint: The measured change in score, cost or attack success when each of four components is switched off."
+resources:
+  primary:
+    name: "Eugene Yan - Patterns for Building LLM-based Systems & Products"
+    url: "https://eugeneyan.com/writing/llm-patterns/"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "Anthropic - Building effective agents"
+    url: "https://www.anthropic.com/engineering/building-effective-agents"
+    type: "article"
+    cost: "free"
+session:
+  brief: "Draw the system you have built across this roadmap as one diagram, and write a failure-mode table with one row per component: what it is for, what breaks without it, and which number would show the break. Then test the table. First compute five ablations exactly from the Quillhaven fixtures. Then switch off four components of your own system, one at a time, having written a prediction for each, and measure the change in score, cost or attack success."
+  dataset: "/datasets/ai/call-log.jsonl"
+  difficulty: "hard"
+checklist:
+  - "Cache off: repricing call-log.jsonl with every cached token billed at the full input rate moves the total from $18.9382 to $21.4854, an increase of $2.5472, about 13%"
+  - "Routing off: pricing all 600 calls on qh-large gives $37.9429, which is 2.00 times the routed total"
+  - "Prompt v2 off: reverting to v1 in eval-runs.jsonl moves the golden-set pass count from 65 to 59 of 80, made up of a fall from 17 to 10 on the 20 hard items and a rise from 48 to 49 on the 60 normal ones"
+  - "Reranker off: in retrieval.json, mean recall@5 falls from 0.867 (vector top 20 reordered by rerank_scores) to 0.433 (vector ranking alone)"
+  - "Judge v2 off: with judge_v1 on judge-labels.jsonl the online score reads 0.75 where the human says 0.61, Cohen's kappa falls from 0.788 to 0.506, and human-failed outputs passed by the judge rise from 6 to 18"
+  - "My diagram shows every component a request passes through in order, plus the offline parts (golden set, harness, trace store), and each is labelled with the node that built it"
+  - "My failure-mode table has at least 10 rows, and every row names one specific metric and where it is read from; no row says only that quality would suffer"
+  - "I wrote a predicted direction and size for 4 ablations before running any of them, and recorded how many of the 4 predictions were within a factor of 2 of the measured change"
+  - "I switched off 4 components of my own system one at a time and recorded the measured change in eval score, cost per request or attack success rate for each, next to the noise from two unchanged runs"
+  - "At least one component showed no change larger than the noise, and I wrote down whether I am removing it or what untested risk justifies keeping it"
+questions:
+  - prompt: "Reverting from prompt v2 to v1 costs six items out of eighty. Use the slice numbers to argue that this aggregate understates what the component does, and state the general lesson for reading ablation results."
+    answer_key: >-
+      The aggregate says v2 is worth 7.5 points: 65 of 80 against 59. The
+      slices say something else. On the 20 hard items v1 passes 10 and v2
+      passes 17, a move from 50% to 85%. On the 60 normal items v1 passes 49
+      and v2 passes 48. So v2 is doing almost all of its work on a quarter of
+      the set, where it turns a coin flip into a mostly reliable feature, and
+      it is very slightly worse elsewhere. Item by item the picture is busier
+      still: 13 items went from fail to pass and 7 from pass to fail, twenty
+      changes netting to six. Whether v2 is worth 7.5 points or 35 depends
+      entirely on which inputs matter. If the hard slice is where the
+      expensive mistakes are, the ablation is severe; if production traffic is
+      95% normal items, v2 barely shows up online and the 7 regressions
+      deserve as much attention as the 13 fixes. The general lesson is that an
+      ablation result is a table, not a number. Read it per slice, per
+      feature and per item, because a component often exists for one kind of
+      input and its effect is diluted by all the inputs it was never meant to
+      help. A small average change with large opposite movements underneath is
+      a trade to be examined. It is the same reason node 2.5 reads failures by
+      cause, and node 6.4 reads cost by feature.
+  - prompt: "You switched off your output guard and the eval score did not change. A colleague says the guard is dead code and should be deleted. Give the argument against, and say what evidence would settle it."
+    answer_key: >-
+      The eval score measures answer quality on the golden set, and the golden
+      set contains ordinary inputs. An output guard does nothing on ordinary
+      inputs by design; it acts when something has already gone wrong, such as
+      an injected instruction producing a link to an attacker's server. So the
+      measurement was taken with an instrument that cannot see what the guard
+      does, and "no change" was guaranteed before the experiment ran. Every
+      component has a metric it moves, and a safety component's metric is the
+      attack success rate from node 6.3, the count of blocked responses in the
+      traces, or the result of a specific test. The right ablation is to
+      switch the guard off and re-run the 36 injections. If the rate of
+      successful exfiltration attempts rises, the guard is working. If that
+      also does not change, look at why: perhaps an earlier layer, such as
+      removing the tool or stripping links at render time, already closes the
+      same route, in which case the guard is redundant today and the question
+      becomes whether you want a second layer for when the first has a bug.
+      That is a judgement about risk, and a legitimate reason to keep
+      something an ablation cannot justify. The colleague's instinct, to
+      delete what has no measured effect, is right as a default. The error
+      was in the choice of measurement.
+  - prompt: "Ablating one component at a time found that the reranker and the larger chunk overlap each improve the score by two points. Explain why you cannot conclude that removing both would cost four, and what you would run to find out."
+    answer_key: >-
+      One-at-a-time ablation measures each component with all the others in
+      place. That tells you the marginal value of each given the rest, and
+      marginal values do not add when components overlap in what they fix or
+      depend on each other. Two cases. If the reranker and the larger overlap
+      both rescue the same queries, those where the relevant passage was split
+      across a chunk boundary and ranked low, then either one alone recovers
+      most of the loss. Removing one costs two points because the other
+      covers for it; removing both costs far more than four, because nothing
+      covers. They are substitutes, and the single ablations understate their
+      joint importance. In the opposite case, the reranker can only reorder
+      what retrieval returned, so its benefit may depend on the overlap having
+      put the right passage in the candidate list in the first place. Then
+      they are complements, and with overlap removed the reranker's two points
+      may shrink to nothing. The fixture shows the dependence plainly:
+      reranking the top 20 doubles recall at 5, while reranking only the top 5
+      changes nothing, since a reranker cannot retrieve. To find out, run the
+      fourth cell of the two-by-two: both on, each off, and both off. With
+      four or five components the full grid is too large, so run the pairs
+      that share a failure cause, which the failure-mode table identifies, and
+      for a simpler system worth considering, the everything-off baseline.
+  - prompt: "Give the four numbers you would put on a one-page status report for this system, where each comes from, and what a change in each would make you do."
+    answer_key: >-
+      One for each thing the system can fail at: being right, being fast,
+      being affordable and being safe. Quality is the online score: the pass
+      rate of a seeded random sample of production traces graded by a judge
+      whose agreement with human labels is itself tracked, reported with its
+      margin of error and next to the offline golden-set score, as in node
+      6.5. A fall beyond the margin means pull the failing sample and run
+      error analysis before touching the prompt. Latency is the 95th
+      percentile of time to first token and of total time per feature, from
+      the spans of node 6.2, with the share of requests that ended in a
+      timeout or a client cancel, from the outcome field of node 6.1. A rise
+      means look at which span grew: retrieval, the model, or a tool. Cost is
+      dollars per request and per successful task by feature, with the share
+      of spend from the top 5% of requests and the number of budget refusals,
+      from node 6.4. A rise in spend with flat traffic means a retry loop or a
+      context that has started growing. Safety is the attack success rate on
+      the fixed injection set, run in CI on every change to a prompt, tool
+      list or model, with the reachability table from node 6.3 reviewed
+      whenever a tool is added. Any rise blocks the release. Four numbers are
+      enough because each has an owner and an action.
+reflection_prompt: "Which of your four predictions was furthest from the measurement, and what did you believe about your system that turned out to be wrong? If you had to rebuild it in half the time, which component would you leave out?"
+struggle_signals:
+  - "learner draws the request path but omits evals, traces and budgets from the diagram"
+  - "learner fills the failure-mode table with 'quality gets worse' and no metric"
+  - "learner measures a safety component with the answer-quality eval"
+  - "learner reports ablation deltas smaller than run-to-run noise as effects"
+  - "learner ablates several components at once and attributes the change to one"
 ---
 
-**Proposed session.** Write the architecture and a failure-mode table for the system built so far, then remove one component at a time and measure.
+## Why this node exists
 
-**Proposed checkpoint.** The measured change in score, cost or attack success when each of four components is switched off.
+You have built a great many parts. A prompt with a spec and examples. A golden
+set and a harness. Chunking, hybrid search, a reranker. Tools, a loop,
+guardrails. A router, a cache. Streaming, traces, budgets, an injection test, an
+online eval. Each was introduced by a node that argued it was necessary.
+
+Some of them are not, for your system. And some are carrying far more weight
+than you realise. You cannot tell which from the inside, because each part was
+added to fix a problem you had at the time, and you have not looked since.
+
+This node has you look. First draw the whole thing and say what each part is
+for. Then remove parts one at a time and measure. A component whose removal
+changes no number you care about is either unnecessary or unmeasured, and you
+need to know which before the capstone, where you choose what to build with
+limited time.
+
+## The session
+
+### 1. Draw it
+
+One page. Every component a request passes through, in order, and the offline
+machinery beside it. Something like:
+
+```
+client
+  │  SSE, deadline, cancel                              6.1
+gateway ── auth, per-user and per-request budget         6.4
+  │
+router ─── feature -> prompt version + model tier        1.5, 5.1
+  │
+  ├─ retrieve: chunks -> hybrid search -> rerank         3.2, 3.3, 3.4
+  ├─ assemble: mark untrusted text, fit the context      6.3, 4.3
+  ├─ model call: cached prefix, stream, retry            0.5, 5.5
+  ├─ tool loop: allow-list, validation, approval         4.1, 4.2, 4.5
+  └─ output check: schema, citations, link allow-list    1.3, 3.5, 6.3
+  │
+response
+  ┆
+trace store ── cost report, online evals, feedback       6.2, 6.4, 6.5
+  ┆
+golden set + regression harness in CI ── judge           2.1, 2.3, 2.4
+```
+
+Draw yours, not this one. Leave out what you did not build. Label each box with
+the node that built it and the file it lives in.
+
+### 2. The failure-mode table
+
+One row per component. Four columns.
+
+| Component | What it is for | What breaks without it | Where I would see it |
+|---|---|---|---|
+| Reranker | puts the right chunk in the top 5 | answers cite the wrong section | recall@5 on labelled queries; retrieval-bucket failures (3.6) |
+| Cached prefix | avoids re-billing the fixed prompt | cost and time to first token rise | cached input tokens in traces (6.2) |
+| Per-request budget | bounds the worst case | one runaway loop costs dollars | max cost per trace; refusal count (6.4) |
+| Link allow-list | closes the exit | injected link reaches the user | attack success on the exfiltration attacks (6.3) |
+| ... | | | |
+
+The last column is the test of whether you understand the component. "Quality
+would suffer" is not an entry. Name the metric and the place it is read from. If
+you cannot, either the component has no measurable job or you are missing a
+measurement; both are worth knowing.
+
+### 3. Five ablations with exact answers
+
+Before touching your own system, practise on fixtures, where there is one right
+number. An **ablation** is a controlled removal: switch one thing off, hold
+everything else fixed, measure the difference.
+
+| Switch off | Fixture | Measure |
+|---|---|---|
+| Prompt caching | [`call-log.jsonl`](/datasets/ai/call-log.jsonl) | total cost with cached tokens billed in full |
+| Model routing | `call-log.jsonl` | total cost with every call on `qh-large` |
+| Prompt v2 | [`eval-runs.jsonl`](/datasets/ai/eval-runs.jsonl) | pass count overall, on hard, on normal |
+| Reranker | [`retrieval.json`](/datasets/ai/retrieval.json) | mean recall@5, vector top 20 with and without reordering by `rerank_scores` |
+| Judge v2 | [`judge-labels.jsonl`](/datasets/ai/judge-labels.jsonl) | online score, kappa, lenient errors |
+
+For the reranker: rank the 60 passages by cosine similarity to each query
+vector, as in node 3.1. Recall@5 for a query is the share of its `gold` passages
+in the top 5; average over the 20 queries. Then take the top 20, reorder them by
+`rerank_scores`, and compute it again.
+
+Notice that the five results are in three different units - dollars, pass rate,
+recall - and that the judge ablation changes no user-facing behaviour at all. It
+changes what you believe about the system. Components that protect your
+measurements are as load-bearing as components that produce answers.
+
+### 4. Predict, then ablate your own system
+
+Choose four components of your own application. Good candidates: the reranker,
+the few-shot examples in a prompt, the cached prefix, the router, the context
+trimming in the agent, the prompt separation or the output check.
+
+For each, **write the prediction first**: which metric moves, in which
+direction, by roughly how much. Then put the component behind a flag, switch it
+off, and run the measurement that fits it:
+
+| Component type | Measurement |
+|---|---|
+| Affects answers | regression harness (2.4), overall and per slice |
+| Affects retrieval | recall and the retrieval/generation split (3.6) |
+| Affects cost or speed | cost and latency report over a fixed request set (6.4) |
+| Affects safety | attack success over the 36 injections (6.3) |
+
+Run the unchanged system twice first and record the difference between the two
+runs. That is the noise. A measured change smaller than it is not a finding.
+
+### 5. Decide
+
+Fill a last column in the failure-mode table: the measured change. Then, for
+each of the four:
+
+- **Large effect, as predicted.** Keep. You understand it.
+- **Large effect, not predicted.** Keep, and find out why you were wrong.
+- **No effect beyond noise.** Remove it, or write down the specific risk it
+  covers that your measurements cannot see.
+
+Deleting a component that does nothing is a real result. It makes the system
+cheaper, faster and easier to reason about.
+
+## What ablation cannot tell you
+
+**Interactions.** One-at-a-time removal measures each part with the others in
+place. Two parts that cover for each other each look minor. Question 3 works
+through this.
+
+**Rare, severe events.** A guard that blocks one attack a year shows nothing on
+a golden set. Measure safety components with attack sets, and accept that some
+are kept on argument.
+
+**The wrong instrument.** Every component moves some metric and leaves the
+others flat. Measuring a cache with an eval score, or a guard with a cost
+report, shows nothing and proves nothing.
+
+**Averages.** A result of "minus two points" may be plus ten on one slice and
+minus twelve on another. Read per slice.
+
+## Common walls
+
+**Everything is tangled and nothing can be switched off alone.** That is the
+finding. A system whose parts cannot be disabled independently cannot be
+debugged independently either. Add the flags; it is an afternoon's work and the
+capstone will need them.
+
+**All four ablations are within the noise.** Your eval set may be too small or
+too easy to detect anything. Check the hard slice, and check that the flag
+really changed behaviour by reading a trace from each run.
+
+**The prediction was right every time.** Then choose a component you are less
+sure about. The exercise is worth most where your model of the system is
+weakest.
+
+**Removing the reranker improved the score.** It happens: a reranker trained on
+other kinds of text can be worse than none on yours. Believe the measurement
+and check it per slice.
+
+## Before you move on
+
+This is the last node before the capstone. Node 7.1 (Capstone: ship an AI
+feature) asks you to build something for a real user with a golden set written
+first, a pass threshold and a budget set in advance, traces, an attack run and a
+review by another person. The diagram and the failure-mode table from this
+session are the template for its design document: draw the system before you
+build it, and say in advance how you will know each part is working.

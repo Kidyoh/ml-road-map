@@ -5,11 +5,289 @@ order_index: 4
 title: "Cost control"
 slug: cost-control
 prereqs: ["ai-5.5", "ai-6.2"]
-status: planned
+status: "published"
 goal: "Attribute spend to features and users from trace data, set budgets that fail safely, and find the single change that saves the most."
-notes: "Proposed session: Build a cost report from the traces, add per-user and per-request budgets, and trim the most expensive path. Proposed checkpoint: Cost per feature, the share of spend from the top 5% of requests, and the saving from the one change made."
+resources:
+  primary:
+    name: "OpenAI - Production best practices"
+    url: "https://platform.openai.com/docs/guides/production-best-practices"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "Google SRE Book - Handling Overload"
+    url: "https://sre.google/sre-book/handling-overload/"
+    type: "book"
+    cost: "free"
+session:
+  brief: "Build a cost report from Quillhaven's call log: spend by feature, by user and by request, and the share taken by the most expensive 5% of calls. Replay the log against a per-user budget and see why a simple check overshoots. Price three candidate savings and pick one. Then do the same on your own traces: a per-request and a per-user budget enforced in code, and one change to your most expensive path, measured with the eval score next to it."
+  dataset: "/datasets/ai/call-log.jsonl"
+  difficulty: "medium"
+checklist:
+  - "My report prices all 600 calls at $18.9382 in total using prices.json, with cached input at 0.1 of the input price, and the 27 calls with status 429 contribute $0"
+  - "Spend by feature is ticket_triage $0.0347 (244 calls), reply_draft $1.7064 (167), handbook_qa $2.5334 (134) and account_agent $14.6637 (55)"
+  - "account_agent is 9.2% of calls and 77.4% of spend, and its input tokens cost $11.9829 against $2.6808 for its output tokens"
+  - "The 30 most expensive calls (the top 5%) account for 0.587 of total spend and all 30 are account_agent calls"
+  - "The top user is u-01 at $3.6511 across 114 calls, and 5 of the 40 users spent more than $1.00"
+  - "Replaying the log in order with a $1.00 per-user budget checked before each call refuses 134 of the 600 rows from 5 users and brings total spend to $15.7594, yet the heaviest user still ends at $1.3883"
+  - "Repricing every account_agent call on qh-medium gives $2.9327, a saving of $11.7309, while deleting ticket_triage entirely would save $0.0347"
+  - "Capping account_agent input at 20,000 tokens would touch 23 calls and bring the feature's cost to $12.9108, and the 17 timed-out calls cost $0.6037, which is 3.2% of total spend"
+  - "In my own application a request whose worst-case cost exceeds the per-request budget is refused before any provider call is made, and a test asserts that the provider was called 0 times"
+  - "I made one change to my most expensive path and recorded cost per request and regression-harness score before and after over the same fixed set of requests"
+questions:
+  - prompt: "Using the cost report, say where Quillhaven's money goes and which optimisation you would try first. Then say which obvious-looking optimisation is worthless, with the number."
+    answer_key: >-
+      The spend is concentrated to a degree that settles the question. The
+      account_agent feature makes 55 of the 600 calls, 9.2%, and accounts for
+      $14.6637 of the $18.9382 total, 77.4%. The thirty most expensive calls in
+      the whole log are all agent calls and together they are 58.7% of spend.
+      Inside the agent, input tokens cost $11.9829 and output tokens $2.6808,
+      so about four fifths of the agent's bill is the context it sends, not the
+      answers it writes. The mean successful agent call carries roughly 18,000
+      input tokens on the most expensive model. Two candidates follow directly.
+      One is the model tier: the same calls on qh-medium would cost $2.9327, a
+      saving of $11.7309, which is 62% of everything, provided the agent's task
+      completion rate holds on the cheaper model as measured in node 5.1. The
+      other is the context: trimming what the agent resends, as in node 4.3. A
+      cap of 20,000 input tokens saves about $1.75, and only 3,000 tokens of
+      each call are covered by the cache, so widening the cacheable prefix is
+      worth pricing too. The worthless optimisation is the one that feels
+      natural: ticket_triage is the busiest feature, 244 calls, 41% of traffic.
+      It costs $0.0347 in total. Deleting it would save less than two tenths of
+      one percent. Optimise by spend, never by call count.
+  - prompt: "The budget replay refused 134 rows, yet the heaviest user ended at $1.3883 against a limit of $1.00. Explain why, and describe a budget that cannot be exceeded."
+    answer_key: >-
+      The replay checks the budget before each call and lets the call through if
+      the user is still under the limit. That check knows what has been spent,
+      not what the next call will cost. A user at $0.99 passes, makes one agent
+      call costing forty cents, and finishes at $1.39. The overshoot is bounded
+      by the price of the largest single call, which for the agent is nearly
+      half the daily budget. In a live system it is worse than the replay shows,
+      because requests run concurrently: ten requests can all read $0.99, all
+      pass, and all spend. A budget that cannot be exceeded reserves before it
+      spends. Before the call, compute the worst case: the input tokens are
+      known exactly, because you can count them, and the output is bounded by
+      max_tokens, so worst-case cost is input tokens times the input price plus
+      max_tokens times the output price. Atomically add that reservation to the
+      user's total, and refuse if the total would pass the limit. After the
+      call, replace the reservation with the actual cost from the usage
+      numbers. For an agent loop, reserve per step and also hold a per-task
+      ceiling, so that a loop stops when the task's budget is gone, not when
+      the step counter is. Finally, set a hard spending limit at the provider
+      as well. It is the backstop for the day your own accounting has a bug.
+  - prompt: "A budget has been reached. What should the user experience for a triage classifier, for a drafting assistant, and for an agent part-way through a task? Explain what failing safely means in each case."
+    answer_key: >-
+      Failing safely means the system ends in a state that is known, visible and
+      not harmful, and that it never does the expensive thing by default. What
+      that looks like depends on what the feature is for. The triage classifier
+      is cheap and part of a pipeline, so its failure mode should preserve the
+      pipeline: route the ticket to the default queue with a flag saying it was
+      not classified, and alert the operator, because a triage budget being hit
+      almost certainly means a bug or abuse and not real demand. Dropping the
+      ticket or guessing a label silently would both be unsafe. The drafting
+      assistant serves a person who can do the work without it. Degrade first:
+      a cheaper model or a shorter context. When that is exhausted, return a
+      clear message that drafting is unavailable until the limit resets, with
+      the reset time. Never return a truncated draft that looks complete. The
+      agent is the hard case because it may be half-way through a task that
+      changes things. A budget check belongs at the top of each step, before
+      the model call, and when it fails the agent must stop in a consistent
+      state: report what was completed, what was not, and leave no write
+      half-done, which is one more reason write actions sit behind the approval
+      gate from node 4.5. In all three, the refusal is recorded in the trace
+      with a reason, so the report can count how often budgets bite.
+  - prompt: "Moving account_agent to qh-medium saves $11.7309 on paper. What has to be true before you ship it, and why is cost per call the wrong measure for the decision?"
+    answer_key: >-
+      The saving assumes the cheaper model does the same job with the same
+      number of calls. Neither is given. Before shipping, the agent's task set
+      from node 4.2 has to be run on both tiers, recording completion rate,
+      steps per task and cost per task, and the guardrail and injection tests
+      from nodes 4.5 and 6.3 re-run, because a weaker model may also be easier
+      to steer. The unit that matters is cost per successfully completed task,
+      including what a failure costs. In the log an agent call averages about
+      $0.267 on qh-large and would average about $0.053 on qh-medium. Suppose
+      completion is 90% on the large model and 60% on the medium one. Cost per
+      success is then roughly $0.30 against $0.09, so the medium model still
+      looks three times cheaper. But the failed tasks do not vanish. If each
+      one becomes a support ticket that a person spends five minutes on, the
+      human cost of thirty extra failures per hundred tasks is far larger than
+      the twenty-one dollars per hundred saved on tokens. A weaker model may
+      also take more steps per task, resending a growing history each time, as
+      node 4.3 showed, which eats the per-call saving. The usual answer is
+      routing: send the tasks the cheaper tier completes reliably to it and
+      keep the rest on the large one, and judge the router on cost per
+      completed task.
+reflection_prompt: "Before you ran the report on your own traces, which feature or step did you believe was the most expensive? Were you right? What did you change, and what did it do to the eval score?"
+struggle_signals:
+  - "learner optimises the most frequently called feature without checking its share of spend"
+  - "learner reports a cost saving without re-running the evals"
+  - "learner enforces budgets by checking spend after the call has been made"
+  - "learner sums total tokens and multiplies by one price"
+  - "learner returns truncated output when a budget is hit"
 ---
 
-**Proposed session.** Build a cost report from the traces, add per-user and per-request budgets, and trim the most expensive path.
+## Why this node exists
 
-**Proposed checkpoint.** Cost per feature, the share of spend from the top 5% of requests, and the saving from the one change made.
+In node 0.4 (Cost, latency and rate limits) you priced a call. In node 5.5
+(Caching and batch) you made repeated work cheaper. Both treat cost as a
+property of a request. In production, cost is a property of a system with users
+in it, and it behaves differently: a small number of requests, users and
+features account for most of the bill, and the bill has no upper limit unless
+you write one.
+
+So there are two jobs. **Attribution**: know where the money goes, from the
+traces of node 6.2, precisely enough to act. **Limits**: decide in advance what
+a request, a user and a day may spend, and what happens at the limit.
+
+## The session
+
+### 1. Price every call
+
+[`call-log.jsonl`](/datasets/ai/call-log.jsonl) and
+[`prices.json`](/datasets/ai/prices.json). The cost of one call:
+
+```python
+p = prices["models"][c["model"]]
+fresh = c["input_tokens"] - c["cached_input_tokens"]
+cost = (fresh * p["input"]
+        + c["cached_input_tokens"] * p["input"] * prices["cached_input_multiplier"]
+        + c["output_tokens"] * p["output"]) / 1_000_000
+```
+
+Three token counts, three prices. Check your function against the first call,
+`c-0001`: it should come to $0.021528.
+
+Price every row, including the failures. A 429 was never processed and costs
+nothing. A 408 was processed until the client gave up, and costs real money.
+
+### 2. Attribute
+
+Group the costs four ways.
+
+- **By feature.** Calls, total cost, share of spend.
+- **By user.** Sort descending. How much does the top user account for?
+- **By request.** Sort all 600 costs descending, take the top 5% (30 calls), and
+  compute their share of the total. Then look at which feature they belong to.
+- **By token type**, within the most expensive feature: input against output.
+
+Put calls and spend side by side:
+
+| Feature | Share of calls | Share of spend |
+|---|---|---|
+| ticket_triage | | |
+| reply_draft | | |
+| handbook_qa | | |
+| account_agent | | |
+
+The two columns are close to mirror images. This is typical. Cost per call spans
+three orders of magnitude between a short classification on a small model and a
+long agent step on a large one, so call counts say almost nothing about spend.
+
+### 3. Replay a budget
+
+Give every user $1.00 for the morning. Walk the log in order; before each row,
+if that user's spend so far is at or over $1.00, refuse it (cost zero);
+otherwise let it through at its logged cost.
+
+Record three numbers: rows refused, total spend, and the final spend of the
+heaviest user. The last one is over the limit. Question 2 asks why and what a
+budget that holds looks like.
+
+### 4. Price the candidates
+
+Before changing anything, compute what each option would save on this log.
+
+| Candidate | How to price it |
+|---|---|
+| Move the agent to `qh-medium` | reprice its calls at the other tier |
+| Cap agent input at 20,000 tokens | clip `input_tokens`, reprice |
+| Stop paying for timeouts | sum the cost of status 408 |
+| Speed up the busiest feature | cost of `ticket_triage` in full |
+
+This is the step the node is named for. Each line takes a minute to compute and
+they differ by a factor of several hundred. Most cost work that goes wrong
+skipped this table and optimised whatever was most visible.
+
+A saving on paper is a hypothesis. The first candidate is the largest by far and
+also the one most likely to cost you quality; question 4 goes through what has
+to be measured first.
+
+### 5. Budgets in your own application
+
+Now your system. Add two limits, enforced in code before the provider is called.
+
+**Per request.** Count the input tokens (you can, exactly, before sending). The
+output is bounded by `max_tokens`. So the worst case is known up front:
+
+```python
+worst = (input_tokens * p["input"] + max_tokens * p["output"]) / 1_000_000
+if worst > REQUEST_BUDGET:
+    raise BudgetExceeded("request")       # no provider call was made
+```
+
+For the agent loop, run this check at the top of every step against a per-task
+budget, alongside the step limit from node 4.2.
+
+**Per user.** Reserve the worst case against the user's running total before the
+call, refuse if it would pass the limit, then replace the reservation with the
+actual cost afterwards.
+
+Write the test that proves the refusal happens before the spend: a mock provider
+that counts calls, and an assertion that the count is zero.
+
+### 6. One change, measured twice
+
+Run the report from steps 1 and 2 on your own traces. Find your most expensive
+path. Make **one** change to it - a cheaper tier for part of the traffic, a
+shorter context, a wider cached prefix, a lower `max_tokens`.
+
+Record cost per request before and after on the same fixed requests. Then run
+the regression harness from node 2.4 and record the score before and after. A
+cost change reported without its quality number is half a result.
+
+## What happens at the limit
+
+A budget needs a defined behaviour when it is reached, chosen before it happens.
+
+| Option | Good for |
+|---|---|
+| Degrade: cheaper model, shorter context | interactive features with a human who can cope |
+| Refuse with a clear message and a reset time | anything a person is waiting on |
+| Queue for later, perhaps through the batch API | work nobody is waiting on |
+| Stop and report state | agents part-way through a task |
+
+Two behaviours are never acceptable: carrying on regardless, and returning
+truncated output that looks complete.
+
+Then set a hard limit on the provider's side as well. Your own accounting is
+code, and code has bugs; the provider's limit is the one that still works when
+yours does not.
+
+## Alert on rate, not on total
+
+A monthly total tells you about a problem weeks after it started. Alert on the
+rate of spend - dollars per hour by feature - against what is normal for that
+hour. A retry loop that resends a 30,000-token context shows up within minutes
+as a rate and not until the invoice as a total.
+
+## Common walls
+
+**Your total is close to $18.94 but not equal.** You priced cached tokens at the
+full rate, or added them on top of `input_tokens`. Cached tokens are a subset of
+input tokens, billed at a tenth.
+
+**The top-5% share comes out different.** The top 5% is of calls, sorted by
+cost: 30 rows. Not the top 5% of users, and not calls above a threshold.
+
+**Per-user budgets annoy your heaviest users.** Possibly they should. Or the
+heaviest user is an internal batch job that belongs on the batch API. Look at
+who it is before choosing a number.
+
+**The cheap model saved money and the score held.** Check the hard slice of the
+golden set separately. Aggregate scores hide slice-level losses, as node 2.5
+showed.
+
+## Before you move on
+
+You can now say what the system costs and stop it costing more. Node 6.5
+(Quality in production) asks the other half of the question: whether what it
+produces for real users is as good as your offline evals say.
