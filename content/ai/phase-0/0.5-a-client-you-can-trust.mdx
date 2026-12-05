@@ -5,11 +5,291 @@ order_index: 5
 title: "A client you can trust"
 slug: a-client-you-can-trust
 prereqs: ["ai-0.3", "ai-0.4"]
-status: planned
+status: "published"
 goal: "Wrap model calls in a small client with timeouts, retries, streaming and a log of every request, so that any result you report later can be reproduced."
-notes: "Proposed session: Build the wrapper the rest of the roadmap uses: one function, a JSONL call log, a replay command. Proposed checkpoint: Replay a logged call and show the stored and replayed requests are byte-identical; a timeout fires at the configured second."
+resources:
+  primary:
+    name: "Amazon Builders' Library - Timeouts, retries, and backoff with jitter"
+    url: "https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "MDN - Using server-sent events"
+    url: "https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "Build the wrapper the rest of this roadmap calls: one function that streams, enforces a deadline, retries the right failures and appends one JSON line per attempt to a log, plus a replay command. Use Quillhaven's call log as the model for your own log format, and prove each behaviour against a local stub server before trusting it with a real provider."
+  dataset: "/datasets/ai/call-log.jsonl"
+  difficulty: "hard"
+checklist:
+  - "Every row of call-log.jsonl has the same 13 fields, and each line my client writes has all 13 plus the full request body, a SHA-256 of the request bytes, the response text and the stop reason"
+  - "In call-log.jsonl the 600 calls belong to 573 traces, and exactly 27 rows have a non-null retry_of, every one of which points at a status-429 row in the same trace"
+  - "The 17 status-408 rows all have total_ms of exactly 30,000, none of them was retried, and together they were billed for 74,432 input tokens and 2,654 output tokens"
+  - "Against a stub that answers 429, 429, 200 my client writes exactly 3 log lines sharing one trace id, with the second and third each naming the previous attempt in retry_of; against a stub that answers 400 it writes exactly 1 line and raises"
+  - "Against a stub that sleeps 10 seconds, a call with a 3-second timeout raised between 3.0 and 3.5 seconds on my own clock, and the log line records it as a timeout"
+  - "Against a stub that streams one chunk and then stalls, the same 3-second call also raised within 3.5 seconds, and its log line holds the partial text that had arrived"
+  - "For 5 logged calls my replay command rebuilt the request and its SHA-256 matched the stored one in 5 of 5; after I changed one character of a prompt the hashes no longer matched"
+  - "Offline replay returned the stored response with my API key unset, proving it made 0 network calls"
+  - "Searching my whole log file for my API key finds 0 matches"
+  - "I reran 20 calls of the T-0071 classification prompt from node 0.3 through the client: the log gained exactly 20 lines, and the input and output token totals summed from the log equal the totals summed from the 20 usage blocks"
+questions:
+  - prompt: "Your log stores the full rendered request for every call, not the prompt template and its variables. Why, and what exactly does a byte-identical replay prove and not prove?"
+    answer_key: >-
+      A result you cannot regenerate is an anecdote. To regenerate a model
+      call you need exactly what was sent, and "what was sent" is the final
+      request body: model id, every parameter, and the complete message list
+      after all templating. Storing the template name and the variables is
+      not the same thing. The template lives in code, and code changes.
+      Three weeks later the template has an extra sentence, the default
+      temperature moved, a library upgrade added a field, and rebuilding the
+      request from its ingredients produces a different request while every
+      ingredient you stored is unchanged. The hash catches this. Serialise
+      the body one fixed way - sorted keys, fixed separators, UTF-8 - send
+      those exact bytes, and store their SHA-256. On replay, rebuild and
+      compare. A match proves the input is the same, down to the byte, as
+      the one that produced the logged answer. It does not prove the output
+      will be the same. Node 0.3 showed that the same request gives
+      different outputs, and a provider can retire or alter what sits
+      behind a model id. That is why the log also keeps the response text,
+      the model id from the response and the stop reason: the stored
+      response is the record of what happened, and the replay is a new
+      sample from the same input. Offline replay gives you the first, live
+      replay the second.
+  - prompt: "The Quillhaven log shows 17 calls cut off at exactly 30 seconds. Explain what kinds of timeout a client needs, why streaming complicates them, what those 17 calls cost, and how you would choose the number instead of guessing 30."
+    answer_key: >-
+      There are three clocks. A connect timeout limits how long you wait to
+      reach the server at all, and should be a few seconds. A read timeout
+      limits the gap between pieces of data. A total deadline limits the
+      whole call. Without streaming, read and total are nearly the same
+      thing. With streaming they are not: a response that delivers one token
+      every few seconds never trips a read timeout and can run for minutes,
+      so the client must also check an overall deadline as chunks arrive.
+      And a stream that stalls completely never delivers another chunk to
+      check on, so you still need the read timeout. Both, always. A timeout
+      is not free. The provider had already read the input and generated
+      part of the output, and bills for it: the 17 timed-out calls cost
+      $0.6037 for 74,432 input tokens and 2,654 output tokens that nobody
+      used. To choose the number, use the structure from node 0.4: total
+      time is time to first token plus output tokens times time per token.
+      The agent's longest answer in the log is 1,474 output tokens on a
+      model that takes 22 ms per token, which is over 32 seconds of
+      generation alone. A 30-second deadline therefore kills legitimate
+      long answers. Either
+      raise the deadline above the worst legitimate case, with margin, or
+      lower the output limit until the worst case fits.
+  - prompt: "Which failures should the client retry automatically, which should it never retry, and how do you bound the damage retries can do? Give the worst-case wall-clock time for 4 attempts with a 30-second timeout and backoff waits of 1, 2 and 4 seconds."
+    answer_key: >-
+      Retry what is likely to succeed unchanged on a second try: 429 rate
+      limits, 5xx server errors, and connection failures. Never retry other
+      4xx responses. A 400 means the request is malformed, a 401 means the
+      key is wrong, and a context-window error means the prompt is too
+      long. Sending the same bytes again gives the same error, and only
+      delays the moment a person sees it. Timeouts are the judgement call.
+      Retrying one pays for the input a second time and may time out again
+      for the same reason, so allow at most one retry, or none, and fix the
+      deadline instead. Bound the damage three ways. Cap the attempts: with
+      4 attempts, a 30-second timeout and waits of 1, 2 and 4 seconds, the
+      worst case is 4 times 30 plus 7, which is 127 seconds before the
+      caller hears about a failure. Decide whether your caller can wait
+      that long. Use backoff with jitter so the retries do not arrive
+      together. And write one log line per attempt, linked by retry_of
+      under one trace id, as the Quillhaven log does. Then retries are
+      visible: you can count them, cost them and notice when a feature that
+      appears to work is quietly making every call twice. Be aware that
+      your SDK may also retry on its own. Two layers of four attempts is
+      sixteen.
+reflection_prompt: "Which of the stub tests failed the first time you ran it? What would that bug have looked like in a real run, with no stub to make it obvious?"
+struggle_signals:
+  - "learner logs only successful calls, or one line per logical call instead of one per attempt"
+  - "learner stores the template and variables and rebuilds the request at replay time"
+  - "learner relies on a read timeout alone while streaming"
+  - "learner tests timeouts and retries only against the real provider"
+  - "learner leaves SDK retries on underneath their own retry loop"
+  - "learner writes the API key or authorization header into the log"
 ---
 
-**Proposed session.** Build the wrapper the rest of the roadmap uses: one function, a JSONL call log, a replay command.
+## Why this node exists
 
-**Proposed checkpoint.** Replay a logged call and show the stored and replayed requests are byte-identical; a timeout fires at the configured second.
+You have made a few hundred calls by now, with a slightly different script each
+time. Every later node makes thousands, and reports numbers computed from them.
+
+Those numbers are only worth something if you can answer three questions about
+any one of them. What exactly was sent? What exactly came back? Could I send it
+again? A loop around an SDK call answers none of them. The answer is a small
+client that every call goes through, and a log it cannot forget to write.
+
+This is the least glamorous session in the phase, and the one you will use most
+often.
+
+## The log you are copying
+
+Open [`call-log.jsonl`](/datasets/ai/call-log.jsonl) again, this time as a
+design. One JSON object per line, one line per **attempt**, 13 fields:
+
+| Fields | Purpose |
+|---|---|
+| `call_id`, `trace_id`, `retry_of` | Identity. A trace is one logical request. A retry is a new call in the same trace that names the attempt it replaces. |
+| `ts`, `user`, `feature` | When, for whom, and which part of the product. |
+| `model` | Which model, as reported by the response. |
+| `input_tokens`, `cached_input_tokens`, `output_tokens` | Usage, for cost. |
+| `ttft_ms`, `total_ms` | Timings from node 0.4. |
+| `status` | 200, or what went wrong. |
+
+Check the structure before copying it: 600 calls in 573 traces, 27 retries, and
+every retry points at a 429 in its own trace. The 17 timeouts are logged as
+408. They were not retried, and they were billed.
+
+Note what the failed attempts are doing there. A log of successes alone cannot
+tell you that 27 calls were made twice or that 17 answers never arrived.
+
+That fixture leaves out the content of each call. Yours must not. Add:
+
+- `request`: the full request body, exactly as sent.
+- `request_sha256`: a hash of the request bytes.
+- `response_text`, `stop_reason` and the provider's response id.
+- `error`: the error type and message, when there is one.
+
+## The session
+
+### 1. Write the function
+
+One entry point. Something like:
+
+```python
+result = call(
+    messages,
+    model=MODEL_ID,
+    max_output_tokens=200,
+    temperature=0,
+    timeout_s=30,
+    feature="triage",
+    trace_id=None,       # generated if not given
+)
+```
+
+It returns the text together with the stop reason, the usage and the call id.
+Callers should not be able to get the text without the stop reason next to it.
+
+Inside, it does five things in order: builds the request, streams the response,
+enforces the deadline, retries if appropriate, and appends to the log. Turn the
+SDK's own retries off, so there is one retry policy and it is yours.
+
+### 2. Make the request bytes canonical
+
+Replay depends on the same request always producing the same bytes.
+
+```python
+raw = json.dumps(body, sort_keys=True, separators=(",", ":"),
+                 ensure_ascii=False).encode("utf-8")
+digest = hashlib.sha256(raw).hexdigest()
+```
+
+Send `raw` itself as the HTTP body, and hash the same variable. If you hash one
+serialisation and send another, the hash describes a request you never made.
+
+Keep anything that changes per call, such as timestamps or random ids, out of
+the body. Those belong in the log line.
+
+### 3. Stream, and time it
+
+Use streaming for every call. It gives you time to first token, and it lets you
+keep partial output when a call is cut off. Most providers stream as
+server-sent events: lines of `data:` followed by a JSON fragment. Accumulate
+the text fragments. The stop reason and the final usage arrive in the last
+events, so do not stop reading at the last piece of text.
+
+### 4. Build a stub server before going further
+
+Timeouts and retries cannot be tested against a provider that is working
+properly. Write a local HTTP server, about thirty lines with Python's
+`http.server`, with four behaviours selected by path:
+
+| Path | Behaviour |
+|---|---|
+| `/slow` | Sleeps 10 seconds, then answers |
+| `/stall` | Streams one chunk, then sleeps |
+| `/flaky` | Answers 429 twice, then 200 |
+| `/bad` | Answers 400 |
+
+Point your client's base URL at it. Every remaining step is tested here first.
+
+### 5. Enforce the deadline
+
+Set a connect timeout of a few seconds and a read timeout. Then, as each chunk
+arrives, compare a monotonic clock with the deadline and abort if it has
+passed. Question 2 explains why you need both.
+
+Test against `/slow` and `/stall` with `timeout_s=3`, timing the call from
+outside. It should raise a little after 3 seconds, not after 10.
+
+On a timeout, log what you have: the partial text, the timings and a status
+that marks it as a timeout. The fixture uses 408. Usage normally arrives at the
+end of a stream, so you will often have no output token count for a call you
+abandoned. Log it as null rather than inventing a zero. The provider still
+bills for it.
+
+### 6. Retry, one line per attempt
+
+Reuse the backoff loop from node 0.4 (Cost, latency and rate limits), with two
+changes. Decide by error type which failures are retryable. And write a log
+line for **every** attempt, each with its own `call_id`, the shared `trace_id`
+and `retry_of` set to the attempt before it.
+
+Test against `/flaky` and `/bad`, and count the lines.
+
+### 7. Add replay
+
+A command that takes a call id:
+
+```
+python client.py replay c-0042            # offline: print the stored response
+python client.py replay c-0042 --live     # send the stored request again
+```
+
+Both modes first rebuild the request bytes from the logged `request` and check
+the hash against `request_sha256`. Offline replay then returns the stored
+response without touching the network. Live replay sends the bytes and logs a
+new line.
+
+Then break it deliberately. Change one character in a logged prompt and confirm
+that the hash check fails.
+
+### 8. Keep secrets out
+
+The request body goes in the log. The headers do not, or at least not the one
+carrying your key. Search the log file for the key when you are done.
+
+### 9. Use it for real
+
+Rerun 20 calls of the T-0071 classification prompt from node 0.3 (Sampling and
+why answers vary) through the client. Check that the log gained 20 lines, and
+that the token totals summed from the log match the usage blocks.
+
+## Common walls
+
+**The hash differs on replay with nothing changed.** You are hashing a
+re-serialised dictionary with different key order or separators, or the body
+contains something generated at call time.
+
+**The timeout fires late on `/stall`.** You are checking the deadline only when
+a chunk arrives, and no chunk arrives. That is what the read timeout is for.
+
+**Three log lines become nine.** The SDK is retrying underneath your loop.
+
+**Usage is missing on streamed calls.** Some APIs only include usage in a
+stream when asked to. Look for the option.
+
+**Two processes write to the log and lines interleave.** Append each record as
+one complete line in one write call. For anything heavier than a learning
+project the log belongs in a database, which node 6.2 (Tracing and
+observability) gets to.
+
+## Before you move on
+
+That is the end of phase 0. You have a client whose every call is priced,
+timed, logged and replayable, and from here on nothing should call a model any
+other way.
+
+Phase 1 starts with node 1.1 (A prompt is a spec). Until now the prompt has
+been frozen so you could measure the model. Now the prompt is what you work on.
