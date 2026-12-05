@@ -5,11 +5,309 @@ order_index: 5
 title: "Caching and batch"
 slug: caching-and-batch
 prereqs: ["ai-5.1", "ai-0.4"]
-status: planned
+status: "published"
 goal: "Cut the cost and latency of repeated work with prompt caching, response caching and batch APIs, and prove the saving from usage data."
-notes: "Proposed session: Restructure a long-prefix prompt so the prefix is cacheable, add a response cache, and move an offline job to the batch API. Proposed checkpoint: Cached versus uncached input tokens, cost per request before and after, and the cache hit rate over a replayed workload."
+resources:
+  primary:
+    name: "Anthropic - Prompt caching"
+    url: "https://docs.claude.com/en/docs/build-with-claude/prompt-caching"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "OpenAI - Prompt caching guide"
+    url: "https://platform.openai.com/docs/guides/prompt-caching"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "Work out from Quillhaven's call log exactly what prompt caching saved and what it could have saved. Then do it live: restructure a long-prefix prompt so the prefix is cacheable and watch cached tokens appear in the usage block, add an exact-match response cache and replay the tickets through it, and move an offline job to your provider's batch API."
+  dataset: "/datasets/ai/call-log.jsonl"
+  difficulty: "medium"
+checklist:
+  - "My script reports 2,386,007 input tokens in call-log.jsonl, of which 511,400 were cached: 21.4% of all input tokens"
+  - "My script prices the log at $18.9382 as logged and $21.4854 with cached tokens charged at the full input price: $2.5472 saved, which is 11.9% of the uncached cost"
+  - "Of the 340 billed calls to the three features that have a cacheable prefix, 235 have cached input tokens, a hit rate of 0.691; ticket_triage has 0 cached tokens on every call"
+  - "My script reports that if all 340 of those calls had hit the cache, the log would have cost $17.9128, a further $1.0254 off"
+  - "Call c-0001 costs $0.021528 with its 1,800 cached tokens and $0.026388 without them, a difference of $0.004860"
+  - "Replaying tickets.jsonl in id order through an exact-match response cache keyed on the ticket text gives 221 misses and 79 hits, a hit rate of 0.263"
+  - "My script reports that the whole log priced as one batch job with nothing cached would cost $10.7427, half of $21.4854"
+  - "I restructured a real prompt so that at least 2,000 tokens of fixed content come first, sent it twice with different final questions, and the second call's usage block reports more than 0 cached input tokens; I recorded cached and uncached input tokens for both calls"
+  - "I then put a timestamp at the very start of that prompt, sent it twice more, and recorded the cached input tokens the second time"
+  - "I submitted at least 20 requests through a batch API, and recorded the time until results were available and the billed cost next to the cost of the same 20 requests sent synchronously"
+questions:
+  - prompt: "In the call log 21.4% of input tokens were cached, at a 90% discount, yet the bill fell by only 11.9%. Account for the gap."
+    answer_key: >-
+      Three separate things shrink the headline. First, the discount is 90%,
+      not 100%: cached tokens still cost a tenth of the input price, so
+      caching 21.4% of input tokens can remove at most 0.9 x 21.4%, about
+      19.3%, of input cost. Second, input is not the whole bill. Output tokens
+      cost five times as much each as input tokens on every tier in
+      prices.json, and caching does nothing to them, so a 19% cut in input
+      cost is a smaller cut in total cost. Third, the cached tokens are not
+      spread evenly across price tiers. Token counts treat a qh-medium token
+      and a qh-large token alike, but the money does not. The feature that
+      dominates the bill, account_agent on qh-large, has calls of 5,000 to
+      30,000 input tokens with a cacheable prefix of only 3,000, so most of
+      its expensive input is fresh on every call. Its cached share of input
+      is about 12%, well below the average, while the cheaper reply_draft
+      feature caches nearly half its input. So the percentage of tokens
+      cached overstates the percentage of dollars saved. The practical point:
+      report caching in money, per feature, and look for the largest
+      uncached block of tokens on the most expensive model - here, the
+      agent's growing history - before polishing a hit rate that is already
+      good.
+  - prompt: "Adding the current time to the top of a system prompt took the cached token count to zero. Explain why, and give the ordering rule for a prompt that is meant to be cached."
+    answer_key: >-
+      Prompt caching works on prefixes. The provider stores the model's
+      processed state for the beginning of a prompt, and a later request can
+      reuse it only for the longest run of tokens that is identical from the
+      very first token onwards. The moment one token differs, everything
+      after that point must be processed fresh, however similar it is. A
+      timestamp at the top changes on every request, so the shared prefix has
+      length zero and nothing is reused. The same happens with a user's name
+      in the first line, a request id, tool definitions serialised in a
+      different order each time, or a retrieved document placed before the
+      fixed instructions. The rule is to order content from least to most
+      variable: fixed instructions and tool definitions first, then large
+      reference material that changes rarely, then conversation history,
+      then the part unique to this request last. Anything volatile goes
+      after everything stable. Keep the stable part byte-for-byte identical:
+      generate it from one template, with deterministic serialisation. Then
+      check the details for your provider, since they differ - a minimum
+      prefix length below which nothing is cached, a lifetime of minutes
+      that is refreshed on each hit, whether you must mark the cacheable
+      boundary explicitly, and whether writing to the cache carries a
+      surcharge. Verify with the usage block, never by assumption.
+  - prompt: "You add a response cache keyed on the ticket text and it returns 79 hits on the 300 tickets. Name the ways a response cache can return a wrong answer, and what must go into the key."
+    answer_key: >-
+      A response cache returns a stored output without calling the model, so
+      it is wrong whenever the stored output is no longer what a fresh call
+      should produce. The key must therefore contain everything that affects
+      the answer: the model name and version, the full rendered prompt
+      including system prompt and examples, the sampling parameters, the tool
+      definitions, and the output schema. Keying on ticket text alone means
+      that after you improve the prompt, the cache keeps serving answers from
+      the old one, and your eval scores do not move for a reason that has
+      nothing to do with the prompt. Hashing the whole request avoids that.
+      Other failure modes: caching a failure, such as a truncated or
+      unparseable response, and serving it for ever - validate before
+      storing. Staleness, when the answer depends on something outside the
+      prompt, like today's date or data fetched by a tool - give entries a
+      lifetime, or do not cache those calls. Leaking across users, when a
+      personalised answer is cached under a key that omits the user. And with
+      temperature above zero, a cache freezes one sample, which is fine for
+      classification and wrong for anything meant to vary. A semantic cache,
+      which matches similar rather than identical prompts by embedding
+      distance, adds a new one: two questions that are close in embedding
+      space can have different answers, so its threshold needs an eval of its
+      own.
+  - prompt: "Which of the four features in the call log would you move to a batch API, what would it save, and what does the answer tell you about batch in general?"
+    answer_key: >-
+      Batch APIs take a file of requests, return results within a window of
+      up to about a day, and charge roughly half price - 0.5 in prices.json.
+      The test for each feature is whether anyone is waiting. ticket_triage
+      can tolerate minutes of delay if tickets are queued anyway, but it costs
+      $0.0347 for the day, so batching it saves under two cents: correct in
+      principle and worthless in practice. reply_draft and handbook_qa are
+      interactive - an agent or a customer is waiting for the text - so batch
+      is not available to them at any discount. account_agent is where the
+      money is, $14.6637, and it is the least batchable of all: an agent loop
+      needs each response before it can make the next call. So in this log,
+      batch saves almost nothing, even though pricing the whole log at the
+      batch rate would look like $10.74 off. The general lesson is that batch
+      is for work that is offline by nature: running the eval harness,
+      backfilling labels over historical data, nightly summarisation,
+      generating embeddings or synthetic test cases, bulk document
+      extraction as in node 5.4. Those jobs are often large, and for them
+      half price with separate rate limits is the easiest saving available.
+      But it does not make an interactive feature cheaper, and listing
+      features by whether a person waits comes before any arithmetic.
+reflection_prompt: "Before you priced the log, which of the three techniques did you expect to save the most at Quillhaven, and which actually would? What does the difference say about where to look first in a system you did not build?"
+struggle_signals:
+  - "learner reports a cache hit rate but not the money saved"
+  - "learner confuses prompt caching (cheaper input, model still runs) with response caching (no call at all)"
+  - "learner keys the response cache on user input only and then sees eval scores stop responding to prompt changes"
+  - "learner puts variable content before the fixed prefix and concludes caching does not work"
+  - "learner proposes batch for a feature a user is waiting on"
 ---
 
-**Proposed session.** Restructure a long-prefix prompt so the prefix is cacheable, add a response cache, and move an offline job to the batch API.
+## Why this node exists
 
-**Proposed checkpoint.** Cached versus uncached input tokens, cost per request before and after, and the cache hit rate over a replayed workload.
+Node 5.1 (Choosing and routing models) cut cost by choosing what to call. This
+node cuts the cost of calls you have already decided to make, by not paying
+full price for work that repeats.
+
+Three techniques share the word "cache" or sit next to it, and they are
+routinely confused. They save different things, fail in different ways, and
+apply to different features. The session makes you price each one on the same
+log, so that you finish with numbers and not a general belief that caching is
+good.
+
+## Three techniques
+
+| | Prompt caching | Response cache | Batch API |
+|---|---|---|---|
+| Who runs it | the provider | you | the provider |
+| What repeats | the start of the prompt | the entire request | nothing needs to |
+| Does the model run | yes | no | yes, later |
+| Saves | most of the input cost of the prefix, some latency | the whole call | about half the cost |
+| You give up | nothing, if the prompt is ordered well | freshness | immediacy |
+
+### Prompt caching
+
+Many prompts begin with the same long block every time: instructions,
+examples, tool definitions, a reference document. The provider can keep the
+model's processed state for that block and reuse it on the next request that
+starts identically. Those tokens are then billed at a fraction of the input
+price - a multiplier of 0.1 in `prices.json` - and the response starts sooner.
+
+The model still runs and still generates a fresh answer. Only the reading of
+the prefix is reused.
+
+The mechanics that matter:
+
+- **It is a prefix match.** Identical from the first token, up to the first
+  difference. Order prompts from most stable to most variable.
+- **There is a minimum length**, commonly around a thousand tokens. Short
+  prompts are never cached, which is why `ticket_triage` shows zero.
+- **Entries expire** after minutes without use. Low-traffic features miss more.
+- **Activation differs.** Some providers cache automatically; others need you
+  to mark where the cacheable prefix ends. Some charge extra to write an entry.
+  The fixture's price sheet has no write surcharge; yours may.
+- **The usage block tells the truth.** It reports cached input tokens
+  separately. In the log, `cached_input_tokens` is the part of `input_tokens`
+  that was read from cache.
+
+### Response cache
+
+This one is yours: a key-value store in front of the client. Hash the whole
+request; if you have seen it, return the stored response without calling
+anything. Cost zero, latency in milliseconds.
+
+It only helps when entire requests repeat, which is more common than it sounds:
+canned support questions, retries, re-running an eval after changing something
+unrelated. Node 2.4's harness cache was one of these.
+
+Its risks are all about returning something that is no longer right. Question 3
+lists them.
+
+### Batch
+
+A batch API accepts a file of requests and returns a file of results some time
+later, typically within 24 hours and often much sooner, for about half the
+price and under separate rate limits. Each request carries an id of your
+choosing so you can match results, which come back in no guaranteed order.
+
+It suits anything nobody is waiting for. It suits nothing else.
+
+## The session
+
+Fixtures: [`call-log.jsonl`](/datasets/ai/call-log.jsonl),
+[`prices.json`](/datasets/ai/prices.json) and
+[`tickets.jsonl`](/datasets/ai/tickets.jsonl).
+
+### 1. Price what caching saved
+
+Extend your cost function from node 0.4 (Cost, latency and rate limits):
+
+```python
+fresh = input_tokens - cached_input_tokens
+cost = (fresh * p_in
+        + cached_input_tokens * p_in * 0.1
+        + output_tokens * p_out) / 1_000_000
+```
+
+Compute the total as logged, then again with `cached_input_tokens` forced to
+zero. The difference is what caching saved. Compare the percentage of tokens
+cached with the percentage of money saved; they are not close, and question 1
+asks why.
+
+### 2. Find the hit rate and the ceiling
+
+Group by feature. Three features have a fixed prefix; you can see its size
+because `cached_input_tokens` takes only two values for each: zero and the
+prefix length. Count billed calls (those with `input_tokens` above zero) and
+the fraction that hit.
+
+Then compute the ceiling: the cost if every one of those calls had hit. The gap
+between the logged cost and the ceiling is all that a perfect hit rate could
+still win. Decide whether that is worth an afternoon.
+
+### 3. Replay the tickets through a response cache
+
+Write a twenty-line cache: a dictionary from key to response. Replay the 300
+tickets in id order with the key set to the ticket text, and count hits and
+misses. You do not need to call a model to get the count.
+
+Then make the key honest - model, full prompt, parameters - and write down what
+would have gone wrong with the first key the day you edited the prompt.
+
+### 4. Price batch
+
+Reprice the whole log at the batch multiplier with nothing cached. Then go
+feature by feature and ask whether a person is waiting on it. Question 4 is the
+result.
+
+### 5. Do it live: prompt caching
+
+Take a prompt with a long fixed part: the handbook question-answering prompt
+from phase 3 with a document pasted in is ideal. Put the fixed part first and
+the question last. Send two requests with different questions and read the
+usage block of the second.
+
+Then break it deliberately. Put a timestamp on the first line, send two more,
+and read the usage block again.
+
+### 6. Do it live: batch
+
+Submit at least 20 requests from your eval harness as a batch job. Record how
+long the results took and what they cost, against the same 20 sent one by one.
+If your provider has no batch API, record that and price the job from the
+fixture's multiplier instead.
+
+## Where each one fits
+
+| Workload | First thing to try |
+|---|---|
+| Long fixed system prompt or tool list on every call | prompt caching |
+| Agent loop resending a growing history | prompt caching on the history so far |
+| RAG with the same document asked about repeatedly | prompt caching, document first |
+| Identical requests recurring | response cache |
+| Eval runs, backfills, nightly jobs | batch, plus a response cache for reruns |
+| Short prompts, all different, user waiting | none of these - look at the model tier |
+
+The discounts can sometimes be combined, for instance cached tokens inside a
+batch job. Whether and how they stack is provider-specific; check before you
+put it in a forecast.
+
+## Common walls
+
+**Cached tokens stay at zero.** In order of likelihood: the prefix is below the
+minimum length; something near the top varies between requests; caching needs
+an explicit marker on your provider and you have not set one; or the second
+request arrived after the entry expired.
+
+**Hits are intermittent on identical requests.** Requests sent in parallel may
+all arrive before the first has written the entry. Send one, wait for it, then
+send the rest.
+
+**The eval score stopped changing when you edited the prompt.** Your response
+cache key does not include the prompt. This one costs people days.
+
+**The response cache hit rate is near zero in production.** Real inputs rarely
+repeat exactly. Normalising whitespace and case helps a little. Resist reaching
+for a semantic cache until you have measured how often it would be wrong.
+
+**Batch results are missing some requests.** Individual requests in a batch can
+fail or expire. Match results to requests by id and resubmit the gaps; do not
+assume the output has one line per input line.
+
+**The saving looks large as a percentage and tiny in money.** Then it is tiny.
+Sort by cost first, as in node 5.1.
+
+## Before you move on
+
+That is the end of phase 5. You can choose a model from evidence, run one
+yourself, decide whether to train one, handle input that is not text, and stop
+paying full price for repeated work. Phase 6 puts all of it in front of users:
+node 6.1 (Serving: streaming, timeouts and cancellation) starts there, and node
+6.4 (Cost control) returns to the question of what all this costs.
