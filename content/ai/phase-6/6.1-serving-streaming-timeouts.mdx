@@ -1,0 +1,318 @@
+---
+id: "ai-6.1"
+phase: 6
+order_index: 1
+title: "Serving: streaming, timeouts and cancellation"
+slug: serving-streaming-timeouts
+prereqs: ["ai-4.2", "ai-0.5"]
+status: "published"
+goal: "Put a model behind an HTTP endpoint that streams tokens to the client, enforces timeouts, and stops paying for a generation when the user leaves."
+resources:
+  primary:
+    name: "MDN - Using server-sent events"
+    url: "https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "Anthropic - Streaming messages"
+    url: "https://docs.claude.com/en/docs/build-with-claude/streaming"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "First read Quillhaven's call log as a latency record: time to first token, total time, and what the calls that hit the 30-second timeout cost. Then build your own endpoint: server-sent events out, one deadline for the whole request, and a client disconnect that actually closes the provider call. Measure every claim, including the tokens billed for a request you cancelled part-way."
+  dataset: "/datasets/ai/call-log.jsonl"
+  difficulty: "medium"
+checklist:
+  - "Over the 556 calls with status 200 in call-log.jsonl, my script reports p50 time to first token 447 ms and p95 1,190 ms (linear interpolation, numpy default)"
+  - "Over the same 556 calls, p50 total latency is 2,550.5 ms and p95 is 15,077.8 ms, so at the median the first token arrives about 5.7 times sooner than the last"
+  - "From the status-200 rows I derived generation speed as (total_ms - ttft_ms) / output_tokens and got exactly 5, 12 and 22 ms per token for qh-small, qh-medium and qh-large"
+  - "The log has 17 calls with status 408, every one with total_ms 30,000; together they were billed 74,432 input tokens and 2,654 output tokens, which costs $0.6037 at prices.json rates"
+  - "2 calls with status 200 ran longer than 30,000 ms (the longest took 33,587 ms), so the 30-second deadline was not enforced on every path, and I wrote down the largest output a qh-large call can finish inside 30 s at the feature's median ttft of 1,232 ms: 1,307 tokens"
+  - "My endpoint responds with Content-Type text/event-stream, and over 20 requests I recorded p50 time to first byte at the client next to p50 time to first token at the provider, with the difference between them written down"
+  - "With the deadline set to 5 seconds, a request that had not produced a byte yet returned 504, and a request that was already streaming ended with an error event while my access log still shows 200 for it"
+  - "I disconnected a client 2 seconds into a generation that takes at least 15 seconds, and my server log shows the provider connection closed less than 1 second after the disconnect"
+  - "For that cancelled request I recorded the output tokens billed, and it is under 25% of what the same request is billed when it runs to the end"
+  - "I repeated the disconnect with cancellation propagation removed and the billed output tokens came back within 10% of the full-length figure"
+questions:
+  - prompt: "Streaming does not make the model generate any faster. Using the numbers from the call log, explain what it changes, and name two cases where you should not stream."
+    answer_key: >-
+      Total time is the same with or without streaming: time to first token plus
+      output tokens times the per-token speed. What changes is when the user
+      first sees something. In the log the median call takes 2,550.5 ms to
+      finish but produces its first token at 447 ms, about 5.7 times sooner, and
+      for the agent feature the gap is far larger: a median of 16,780 ms total
+      against 1,232 ms to first token. A user looking at a spinner for sixteen
+      seconds assumes the page is broken; a user reading text after 1.2 seconds
+      does not. Streaming also gives the server something it cannot have
+      otherwise: a moment-by-moment signal that the generation is alive, which
+      is what makes an idle timeout possible, and a point at which the client
+      can leave and stop the spend. Do not stream when the consumer is a program
+      that needs the whole output before it can act, such as JSON that must be
+      validated against a schema, because half a JSON object is useless and a
+      validation failure after the user has seen text cannot be taken back. And
+      do not stream to the user anything that an output check must approve
+      first: a guard that runs after the text has been displayed is a log entry
+      rather than a guard. In both cases you can still stream from the provider
+      to your server, to keep the timeouts and cancellation, and buffer there.
+  - prompt: "Your deadline fires 20 seconds into a response that has been streaming for 18 seconds. Describe exactly what the client receives, what your logs must say, and why you cannot return a 504."
+    answer_key: >-
+      An HTTP status line is sent once, before the first byte of the body. The
+      moment the first event went out the response was committed as 200 with
+      Content-Type text/event-stream, and nothing that happens afterwards can
+      change it. So a timeout has two shapes. Before the first byte, the server
+      still owns the status and should return an error status, 504 Gateway
+      Timeout being the accurate one because the server is a gateway waiting on
+      an upstream. After the first byte, the only channel left is the stream
+      itself: send a final named event such as "event: error" with a
+      machine-readable reason, then close the connection. The client has to be
+      written to expect this. It must treat a stream that ends without the
+      normal completion event as a failure, and decide whether to show the
+      partial text with a notice or discard it. The logs are where this goes
+      wrong in practice: the access log and every dashboard built on status
+      codes will show 200 for a request that failed. So the application has to
+      record its own outcome field for each request, for example completed,
+      timed_out, cancelled_by_client or upstream_error, together with the tokens
+      generated so far, and error rates must be computed from that field. The
+      upstream call has to be closed at the same moment, otherwise the timeout
+      stops the user seeing tokens but not you paying for them.
+  - prompt: "The 17 timed-out calls cost $0.6037 and none was retried. Should the client retry a timed-out generation? Give the argument from the numbers and say what you would change instead."
+    answer_key: >-
+      Mostly no. A 429 is safe to retry because nothing was generated and
+      nothing was billed: the 27 rate-limited rows in the log cost zero. A
+      timeout is the opposite case. All 74,432 input tokens were billed, plus
+      2,654 output tokens that nobody used, and a blind retry sends the same
+      request into the same deadline. Generation speed is steady, so a request
+      that needed more than 30 seconds will need more than 30 seconds again, and
+      the retry doubles the waste. The two agent calls among the seventeen
+      account for $0.4863 of the $0.6037, so the money is in a handful of long
+      generations on the expensive model, and that is where to act. The fix is
+      to make the request fit the deadline before sending it. At 22 ms per
+      token and 1,232 ms to first token, a qh-large call can produce about
+      1,307 tokens in 30 seconds, so a max_tokens setting above that is a
+      request to time out. Cap the output, or split the task, or give that
+      feature a longer deadline deliberately. Retry only when the failure
+      looks unrelated to length, for example no first token at all within a
+      few seconds, which points to a stuck connection, and then retry once
+      with the remaining deadline rather than a fresh one.
+  - prompt: "A user closes the tab two seconds into a long answer. Trace what has to happen at each hop for the provider to stop generating, and name two places where this commonly breaks."
+    answer_key: >-
+      The browser closes its connection. The first server-side component
+      holding that connection, usually a load balancer or reverse proxy, sees
+      the close and must close its own connection to the application. The
+      application server notices on its next attempt to write an event, or
+      through a disconnect notification from the framework, and cancels the
+      handler. The handler, inside a finally block or a context manager, closes
+      the streaming HTTP response it holds from the provider. The provider sees
+      its client go away and stops generating; you are billed for all the
+      input and for the output produced up to that point, which is why the
+      session asks for the billed figure rather than trusting this paragraph.
+      Each hop is a place to fail. The commonest is a proxy that buffers: it
+      reads the whole upstream response before forwarding anything, so the
+      application never learns the client left, and streaming looks broken as
+      well. The second is the handler itself: the generator that yields events
+      gets cancelled, but the provider call was started in a separate task or
+      thread that nobody cancels, so it runs to max_tokens and the cost is paid
+      in full. Others worth knowing: a queue between the endpoint and a worker
+      with no way to carry a cancel signal, and non-streaming provider calls,
+      where closing the connection may not stop the generation at all. The
+      only proof is the billed token count for a cancelled request.
+reflection_prompt: "Which of your three timers - time to first token, idle time between tokens, overall deadline - did you set first, and what number did you choose for each? Say where each number came from: a measurement, or a guess."
+struggle_signals:
+  - "learner reports streaming works locally but arrives as one block when deployed behind a proxy"
+  - "learner returns an error status after the stream has already started"
+  - "learner assumes a cancelled request costs nothing without checking billed tokens"
+  - "learner retries timed-out generations with a fresh full deadline"
+  - "learner computes error rate from HTTP status codes on a streaming endpoint"
+---
+
+## Why this node exists
+
+Everything so far ran as a script: you called the model, waited, and read the
+answer. A product is different in one way that changes the engineering. There is
+a person at the other end of a connection, the answer takes seconds to tens of
+seconds to produce, and you pay for every token whether or not anyone is still
+there to read it.
+
+Three mechanisms deal with that. **Streaming** shows the answer as it is
+produced. **Timeouts** decide how long you are willing to wait. **Cancellation**
+stops the spend when the wait is over or the user has gone. Each one is a few
+lines of code, and each one has a way of appearing to work while doing nothing,
+so this node makes you measure them.
+
+## The session
+
+### 1. Read the latency in the log
+
+[`call-log.jsonl`](/datasets/ai/call-log.jsonl) is 600 model calls from one
+morning at Quillhaven, with prices in
+[`prices.json`](/datasets/ai/prices.json). You met it in node 0.4 (Cost, latency
+and rate limits). Read it this time as the person who has to serve these calls.
+
+For the status-200 rows, compute p50 and p95 of `ttft_ms` (time to first token)
+and `total_ms`. Then derive the generation speed per model:
+
+```python
+ms_per_token = (c["total_ms"] - c["ttft_ms"]) / c["output_tokens"]
+```
+
+This gives you the only latency model you need:
+
+```
+total time = time to first token + output tokens x ms per token
+```
+
+Input length moves the first term a little. Output length moves the second term
+a lot. That is why a long answer is slow and a long prompt mostly is not.
+
+Then look at the failures. Filter to status 408: these are calls the client gave
+up on at 30 seconds. Price them. They were billed for their full input and for
+whatever output had been generated before the cut.
+
+### 2. Stream with server-sent events
+
+Server-sent events (SSE) is plain HTTP. The response has
+`Content-Type: text/event-stream`, the connection stays open, and the server
+writes small text frames, each ending in a blank line:
+
+```
+event: token
+data: {"text": "Your refund"}
+
+event: token
+data: {"text": " was approved"}
+
+event: done
+data: {"output_tokens": 212}
+```
+
+Your endpoint is a relay: it reads the provider's stream through the client you
+built in node 0.5 (A client you can trust) and re-emits each piece. In an async
+Python framework it is roughly:
+
+```python
+async def events(request_body):
+    deadline = time.monotonic() + DEADLINE_S
+    stream = model_stream(request_body)        # async generator from your 0.5 client
+    try:
+        while True:
+            wait = min(IDLE_S, deadline - time.monotonic())
+            try:
+                piece = await asyncio.wait_for(anext(stream), wait)
+            except StopAsyncIteration:
+                break
+            yield f"event: token\ndata: {json.dumps({'text': piece})}\n\n"
+        yield "event: done\ndata: {}\n\n"
+    except TimeoutError:
+        yield 'event: error\ndata: {"reason": "timeout"}\n\n'
+    finally:
+        await stream.aclose()   # runs on timeout, error AND client disconnect
+```
+
+The `finally` is the important line. Closing the generator must close the HTTP
+connection to the provider, which is what step 5 tests.
+
+Do not forward the provider's raw events to the browser. Define your own small
+event vocabulary - `token`, `done`, `error` - so that changing provider does not
+change your front end.
+
+Measure **time to first byte** from outside:
+
+```bash
+curl -N -s -o /dev/null -w '%{time_starttransfer}\n' -X POST localhost:8000/draft -d @req.json
+```
+
+Run it 20 times. Your time to first byte is the provider's time to first token
+plus everything you do before calling the provider: authentication, retrieval,
+prompt assembly. Record both and the difference.
+
+### 3. Three timers, one deadline
+
+A single "timeout = 60" hides three different questions.
+
+| Timer | Question it answers | Typical value |
+|---|---|---|
+| First token | Did the request start at all? | a few seconds |
+| Idle | Has the stream stalled between tokens? | a few seconds |
+| Deadline | How long is the whole request worth? | set per feature |
+
+The deadline belongs to the request, not to each call. If an agent loop from
+node 4.2 (An agent loop from scratch) has 30 seconds and its first step took 12,
+the second model call gets a timeout of 18, not a fresh 30. Compute one absolute
+deadline when the request arrives and pass the remaining time down to every
+call.
+
+Then make the output fit. From step 1 you know the speed of each model, so you
+can compute the largest answer that can finish inside the deadline. A
+`max_tokens` above that number is a request to time out.
+
+### 4. Time out before and after the first byte
+
+Set the deadline to 5 seconds and trigger it twice.
+
+**Before any byte is sent** you still own the status line. Return 504.
+
+**After the stream has started** the status is already 200 and cannot be
+changed. Send an `error` event and close. Now look at your access log: it says
+200. Add your own outcome field to the request log - `completed`, `timed_out`,
+`cancelled_by_client`, `upstream_error` - and compute error rates from that.
+
+### 5. Cancel, and prove it
+
+Start a generation that takes at least 15 seconds. Kill the client at 2 seconds
+(`curl --max-time 2` does it).
+
+Two things must be true. Your server log shows the upstream connection closing
+within a second. And the provider billed you for roughly two seconds of output,
+not fifteen.
+
+The second is awkward to check, because the usage numbers normally arrive in the
+final event of a stream, which you never received. Count the tokens you did
+receive, using the tokenizer from node 0.2 (Tokens and the context window), as a
+lower bound. Then read the billed figure from the provider's usage page or usage
+API, using a quiet key so the request is identifiable. It can lag by minutes.
+
+Then remove the `finally` and repeat. The stream to the browser stops just the
+same. The bill does not.
+
+## Where streams go to die
+
+Between your code and the browser there are usually components that would prefer
+to buffer.
+
+- **Reverse proxies** collect the response before forwarding it. Turn response
+  buffering off for the streaming route.
+- **Compression** middleware waits for enough bytes to compress. Exclude
+  `text/event-stream`.
+- **Idle connection limits** on load balancers close a silent connection. Send a
+  comment line (a line starting with `:`) every 15 seconds while the model is
+  thinking.
+- **Serverless platforms** may cap response duration or not support streaming at
+  all. Check before you design around it.
+
+The symptom of all four is the same: it streams on your laptop and arrives as
+one block in production.
+
+## Common walls
+
+**The first token takes as long as the whole answer.** Something is buffering.
+Test with `curl -N` against the application directly, then through each proxy
+layer, until you find the one that holds the bytes.
+
+**The disconnect is never noticed.** Many frameworks only discover a closed
+connection when they next write. If the model is silent, there is no write. The
+heartbeat comment line fixes this too.
+
+**Cancelled requests still bill in full.** The provider call runs in a task that
+nobody cancels, or the call is not a streaming one. Closing a non-streaming
+request does not reliably stop generation; measure before assuming.
+
+**Timeouts fire but the 30-second requests remain.** Look for a path that does
+not go through your deadline: a retry that starts a fresh timer, or a background
+job. The log in step 1 has two such calls.
+
+## Before you move on
+
+You now have an endpoint whose access log says 200 for requests that failed.
+Node 6.2 (Tracing and observability) replaces that log with a record of what
+each request actually did, step by step, which is what every later node in this
+phase reads from.

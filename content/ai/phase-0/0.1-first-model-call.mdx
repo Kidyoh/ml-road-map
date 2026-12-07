@@ -1,0 +1,286 @@
+---
+id: "ai-0.1"
+phase: 0
+order_index: 1
+title: "Your first model call, read properly"
+slug: first-model-call
+prereqs: []
+status: "published"
+goal: "Call a hosted language model from your own code with a pinned model version, and explain every field of the response object you get back."
+resources:
+  primary:
+    name: "Anthropic - Messages API reference"
+    url: "https://platform.claude.com/docs/en/api/messages"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "OpenAI - Chat API reference"
+    url: "https://developers.openai.com/api/reference/resources/chat"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "Send one Quillhaven support ticket to a hosted model twice - once as a raw HTTP request you build by hand, once through the provider's SDK - and account for every field that comes back. Then break the call on purpose four ways and write down what each failure looks like. Any provider, any key, one sitting."
+  dataset: "/datasets/ai/tickets.jsonl"
+  difficulty: "easy"
+checklist:
+  - "The ticket I sent is T-0002, and my script prints that its text is exactly 87 characters and 16 whitespace-separated words"
+  - "My request names a full, dated or versioned model id rather than a moving alias, and I wrote down both the id I sent and the id in the response's model field, character for character"
+  - "I recorded the stop reason of my normal call, and it is my provider's natural-end value, not its length-limit value"
+  - "I recorded the input and output token counts from the usage block of that call, and the input count is larger than 16, the number of words in the ticket"
+  - "With the output limit set to 5 tokens the stop reason changed to the length-limit value, the usage block reports at most 5 output tokens, and the text is cut off mid-sentence or empty"
+  - "My raw HTTP call and my SDK call report the same input token count, and I listed every difference between the two request bodies and header sets (a list of zero differences is an answer too)"
+  - "A deliberately wrong API key returned a 4xx status, not a 200 and not a 5xx, and I recorded the status code and the error type string from the body"
+  - "A model id with one character changed returned an error rather than a silent fallback to another model, and I recorded its status code"
+  - "My follow-up question sent without history did not produce the order number QH-63556, and the same question sent with the history did"
+  - "The input token count of the call with history is larger than the input token count of my first call, and I recorded the difference between the two"
+questions:
+  - prompt: "Your call with a 5-token output limit returned HTTP 200 and some text. Explain why that is dangerous, and what code that consumes model output must check before using it."
+    answer_key: >-
+      A 200 status means the HTTP request succeeded, not that the answer is
+      complete. When the model reaches the output limit the provider simply
+      stops generating, returns what exists so far, and reports the fact in
+      one field: the stop reason, which changes from the natural-end value
+      (end_turn, stop, STOP depending on the provider) to the length-limit
+      value (max_tokens, length, MAX_TOKENS). Nothing else flags it. The text
+      is a well-formed string that happens to end mid-sentence, or mid-JSON,
+      or one digit into a number. Code that takes the text and passes it on
+      will ship half an answer and the logs will show a successful call. So
+      the rule is that the text is only usable when the stop reason is the
+      one you expected. Check it on every response, and treat any other value
+      as a distinct outcome with its own handling: raise the limit and retry,
+      or fail loudly, or ask the model to continue. The same check catches
+      safety filters and tool-call requests, which also arrive as 200. This
+      habit matters more later, when the output is JSON and a truncated
+      object is a parse error three functions away from its cause.
+  - prompt: "The follow-up question failed without history and worked with it. What does that tell you about where a conversation lives, and what does it imply for cost?"
+    answer_key: >-
+      It tells you the API is stateless. The model keeps nothing between
+      calls: each request is answered using only what is in that request.
+      What a chat product shows as a conversation is the client resending the
+      entire transcript every time - the first user message, the model's
+      first reply, the second user message - and the model reading all of it
+      afresh. The conversation lives in your code, or your database, never
+      in the model. Two things follow. First, you control memory completely:
+      you can edit history, drop turns, summarise them or insert text the
+      user never saw, and the model cannot tell the difference. That is
+      powerful and it is also how many bugs and attacks work. Second, cost
+      grows with the length of the conversation, not the length of the new
+      message. The call with history billed input tokens for the original
+      question, the first answer and the follow-up together, which is why
+      its input count was so much larger than the first call's. A
+      twenty-turn conversation pays for turn one twenty times. Node 0.2
+      (Tokens and the context window) puts numbers on that, and node 4.3
+      (Context management and memory) is about what to do when the
+      transcript no longer fits.
+  - prompt: "Why pin an exact model version instead of using the provider's 'latest' alias? Describe what goes wrong, concretely, when you do not."
+    answer_key: >-
+      An alias is a pointer the provider moves. Today it resolves to one
+      model, and on some date you did not choose it resolves to a newer one.
+      Your code does not change, your prompt does not change, your tests may
+      not even run, and the behaviour of your system changes anyway. The new
+      model may be better on average and still worse on your task: it may
+      format output differently, refuse something the old one answered, be
+      more or less verbose (which moves your cost and your truncation rate),
+      or count tokens differently. Every number you measured before the move
+      - accuracy on your test cases, cost per call, latency - now describes
+      a model you are no longer calling, and nothing told you. Pinning the
+      full dated or versioned id makes the change yours: you decide when to
+      move, you rerun your measurements on the new id first, and you can
+      compare before and after because both ids are in your logs. Pinned
+      versions are eventually retired, so pinning is not a way to avoid
+      upgrades. It is a way to make each upgrade a deliberate, measured
+      event. Logging the model field from the response, not the one you
+      sent, is the other half: it records what actually answered.
+reflection_prompt: "Before this session, what did you think happened between your code and the model when you used an SDK? Which part of the real request or response surprised you most?"
+struggle_signals:
+  - "learner uses only the SDK and never sees the raw request"
+  - "learner prints the text and ignores the rest of the response"
+  - "learner uses an alias such as latest and cannot say which model answered"
+  - "learner treats HTTP 200 as proof the answer is complete"
+  - "learner assumes the model remembers the previous call"
+---
+
+## Why this node exists
+
+Everything in this roadmap is built from one operation: send text to a model
+over HTTP, get text back. Most people meet that operation through an SDK
+one-liner that returns a string, and never look at what was sent or what else
+came back.
+
+That is enough for a demo, and it stops being enough quickly. The response
+carries more than text. It says which model answered, why it stopped, and what
+you were charged. Those fields are how you later tell a complete answer from a
+truncated one, and one model's result from another's.
+
+So the first session is small on purpose: one call, read properly. There is no
+machine learning to learn yet. A hosted model is, from where you sit, a web
+service with an unusual response body.
+
+## The session
+
+You need an API key from any provider of hosted language models and about an
+hour. Put the key in an environment variable. Never paste it into a file you
+might commit.
+
+The input is one line of [`tickets.jsonl`](/datasets/ai/tickets.jsonl), 300
+support tickets written to an invented company called Quillhaven, which sells a
+note-taking app and an e-ink tablet. You will meet this file again.
+
+### 1. Load the ticket and choose a model
+
+Load the file, take the row with id `T-0002`, and print the length of its
+`text`. It should be 87 characters and 16 words. If not, you have the wrong row.
+
+Open your provider's model list and pick a small, cheap model. Copy its **full
+id**, the one with a date or version number in it. Most providers also offer a
+short alias that always points at the newest version. Do not use the alias.
+Question 3 asks why.
+
+### 2. Call it with raw HTTP
+
+Build the request by hand before touching an SDK. The shape is nearly the same
+everywhere: a POST with a JSON body holding a model id, an output limit and a
+list of messages.
+
+```python
+import json, os, requests
+
+body = {
+    "model": MODEL_ID,            # the full id you copied
+    "max_tokens": 200,            # some APIs name this max_output_tokens
+    "messages": [
+        {"role": "user",
+         "content": "Which team should handle this ticket? One sentence.\n\n" + ticket},
+    ],
+}
+r = requests.post(URL, headers=HEADERS, json=body, timeout=60)
+print(r.status_code)
+print(json.dumps(r.json(), indent=2))
+```
+
+`URL` and `HEADERS` come from your provider's API reference: an endpoint, a
+header carrying the key, and sometimes a header naming an API version. Field
+names differ a little between providers. Adapting them is part of the exercise.
+
+Print the **whole** response and save it to a file, not just the text.
+
+### 3. Read every field
+
+Go through the saved response top to bottom and write one line against each
+field. You should find these six things, whatever they are called:
+
+| What it is | Typical names | Why you care |
+|---|---|---|
+| Response id | `id` | Unique per call. The handle for logs and support. |
+| Model that answered | `model`, `modelVersion` | The resolved id. May be more specific than what you sent. |
+| The output | `content`, `choices[0].message`, `candidates[0].content` | A list of parts, not a bare string. |
+| Why it stopped | `stop_reason`, `finish_reason`, `finishReason` | Tells you whether the text is complete. |
+| Input tokens | `input_tokens`, `prompt_tokens`, `promptTokenCount` | What you sent, in the unit you are billed in. |
+| Output tokens | `output_tokens`, `completion_tokens`, `candidatesTokenCount` | What was generated, billed at a higher rate. |
+
+A **token** is the unit a model reads and writes: a chunk of text, often a word
+or a piece of one. For now it is enough to notice that the input count is not
+the word count. Node 0.2 (Tokens and the context window) is about predicting it.
+
+The **stop reason** has a small set of values. One means the model finished on
+its own (`end_turn`, `stop` or `STOP`). One means it ran into your output limit
+(`max_tokens`, `length` or `MAX_TOKENS`). Others cover stop sequences, tool
+calls and safety filters. Find the list for your provider and keep it open.
+
+### 4. Make the same call through the SDK
+
+Install the provider's SDK and send the identical request. Then compare the two
+calls properly:
+
+- The request body. Most SDKs can log the outgoing request at debug level.
+  Sort the keys of both bodies and diff them.
+- The headers. The SDK adds some: a user agent, an API version, sometimes more.
+- The usage. The input token count should match exactly, because the model
+  received the same text.
+- The defaults you did not ask for. Look up your SDK's default timeout and
+  default retry count. Many retry failed calls automatically, and wait minutes
+  before timing out. That is behaviour you now own.
+
+The point is not that SDKs are bad. Use one. The point is that after this step
+it is no longer a black box.
+
+### 5. Truncate it on purpose
+
+Set the output limit to 5 and call again. Read the stop reason and the output
+token count. The status is still 200. Question 1 asks why that matters.
+
+### 6. Break it three more ways
+
+Each of these takes a minute and costs nothing, because failed requests are not
+billed.
+
+1. A wrong API key. Record the status code and the error body.
+2. A model id with one character changed. Record what comes back.
+3. Leave out the output limit. Some APIs require it and reject the request,
+   others apply a default. Find out which yours does, and what the default is.
+
+Error bodies have a shape too, usually a type string and a message. You will
+branch on that type string in node 0.5 (A client you can trust).
+
+### 7. Prove the API has no memory
+
+Make a new call containing only this message:
+
+```
+What order number did I mention?
+```
+
+The model cannot answer, because nothing from your earlier call exists for it.
+Now send three messages in one request: your original user message, the
+assistant's reply from step 2 with role `assistant`, and the new question. It
+answers `QH-63556`.
+
+Compare the input token count of this call with step 2's usage. You paid again
+for everything already said.
+
+## What a call actually is
+
+A request is a list of messages, each with a role. `user` is what the person
+said. `assistant` is what the model said earlier, which you supply yourself
+when continuing a conversation. Instructions for the whole exchange go in a
+**system prompt**, which some APIs take as a separate field and others as a
+first message with role `system`.
+
+The model reads all of that as one sequence and writes a continuation. It has
+no session and no knowledge of your previous call. That is why step 7 behaves
+as it does, and it is a useful property: a call is a function of its request,
+give or take the randomness that node 0.3 (Sampling and why answers vary)
+measures. If you keep the request, you can replay the call.
+
+## Common walls
+
+**401 or 403 on the first call.** The key is fine and the header is wrong in
+nine cases out of ten. Providers disagree on the header name and on whether the
+value needs a `Bearer ` prefix. Copy it from the API reference, not from memory.
+
+**400 with a complaint about a field.** Raw HTTP means the provider's exact
+field names. An output limit under the wrong name, or a system prompt in the
+wrong place, is rejected. Read the error message. It usually names the field.
+
+**The text is not where you expected.** The output is a list. Indexing the
+first element and reading its text works until the day a response has two
+parts. Notice the structure now.
+
+**Your SDK call takes far longer to fail than the raw call.** It is retrying.
+That is the default you looked up in step 4.
+
+**With a limit of 5 the text is empty, or a short answer reports hundreds of
+output tokens.** Your model reasons before it answers, and those hidden tokens
+count as output. For this phase, turn reasoning off or pick a model without it.
+
+**The response's model id differs from the one you sent.** You sent an alias,
+or your provider resolves ids to a longer form. Record both.
+
+## Before you move on
+
+You should have a saved response with a note against every field, and a short
+list of what your SDK does that you did not ask for.
+
+Node 0.2 (Tokens and the context window) takes the two usage numbers and makes
+them predictable. Node 0.3 (Sampling and why answers vary) asks what happens
+when you send the same request twenty times.

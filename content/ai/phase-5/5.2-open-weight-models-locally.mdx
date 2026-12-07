@@ -1,0 +1,298 @@
+---
+id: "ai-5.2"
+phase: 5
+order_index: 2
+title: "Running an open-weight model locally"
+slug: open-weight-models-locally
+prereqs: ["ai-5.1"]
+status: "published"
+goal: "Serve an open-weight model on your own machine behind the same client interface, and say what quantisation cost you in quality and bought you in speed."
+resources:
+  primary:
+    name: "Ollama documentation"
+    url: "https://docs.ollama.com/"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "llama.cpp - README and server documentation"
+    url: "https://github.com/ggml-org/llama.cpp"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "Download one small open-weight instruct model at two quantisation levels (about 4 bits and about 8 bits per weight), serve each on your own machine behind an OpenAI-compatible endpoint, and point your existing triage harness at it by changing only the base URL and model name. Record tokens per second, memory used and accuracy at each level, next to the hosted tier you chose in node 5.1."
+  dataset: "/datasets/ai/tickets.jsonl"
+  difficulty: "medium"
+checklist:
+  - "My harness reaches the local model by changing only the base URL and the model name in my client from node 0.5; no other line differs between the hosted run and the local run"
+  - "I wrote down my model's parameter count and computed its expected weight size at 16, 8 and 4 bits per weight as parameters x bits / 8 bytes; for a 3-billion-parameter model that is 6.0, 3.0 and 1.5 GB"
+  - "I computed effective bits per weight for each file I downloaded (file bytes x 8 / parameters): my 4-bit file lands between 4 and 6, and my 8-bit file between 8 and 9.5"
+  - "I recorded generation speed in tokens per second at both levels on the same 20 reply-drafting prompts, computed as output tokens / (total time - time to first token), with at least 100 output tokens per reply"
+  - "I recorded the server process's peak memory at each level after those 20 prompts, and the 8-bit figure is larger than the 4-bit figure"
+  - "I ran all 300 tickets through the triage prompt at both levels and recorded category accuracy for each; both beat the majority-class baseline of 0.29 (87 billing tickets of 300)"
+  - "I counted the tickets on which the two quantisation levels gave different categories, and next to it the count that differed between two runs of the same level at temperature 0"
+  - "I recorded, per level, how many of the 300 responses failed to parse into one of the five categories, and those are counted as wrong rather than dropped"
+  - "I recorded the gap in accuracy points between my best local run and the hosted tier I chose in node 5.1, on the same 300 tickets"
+  - "My script reports that ticket_triage in call-log.jsonl cost $0.0347 for the logged day, which is $12.65 over 365 such days, and I wrote one sentence on whether running triage locally would pay for itself at that volume"
+questions:
+  - prompt: "Explain to another developer what quantisation is, why a 4-bit file is roughly a quarter the size of a 16-bit one, and why the model still works."
+    answer_key: >-
+      A model is an architecture - fixed code - plus a very large array of
+      numbers called weights, which were set by training. The file you
+      download is essentially that array. Models are usually trained with
+      each weight stored as a 16-bit or 32-bit floating-point number, so a
+      3-billion-parameter model is about 6 GB at 16 bits. Quantisation stores
+      each weight with fewer bits. With 4 bits a weight can take only 16
+      distinct values, so each block of weights gets a scale and every weight
+      in it is rounded to the nearest of 16 levels. Size is parameters times
+      bits, so 4 bits is a quarter of 16. In practice files labelled 4-bit
+      come out nearer 4.5 to 5 bits per weight, because some sensitive layers
+      are kept at higher precision and the scales themselves take space. It
+      still works because no single weight matters much: an output is the sum
+      of a great many small contributions, and rounding errors that are small
+      and roughly unbiased mostly cancel. The loss is real but gradual down to
+      about 4 bits, then it gets steep, and smaller models tolerate it worse
+      than larger ones because they have less redundancy. That is a tendency,
+      not a guarantee, which is why you measure it on your own task rather
+      than trusting a general claim.
+  - prompt: "Your 4-bit run scores 0.790 and your 8-bit run scores 0.803 on the 300 tickets. What do you conclude, and what else would you need to see?"
+    answer_key: >-
+      Very little yet. The gap is 1.3 points, which is 4 tickets out of 300.
+      A score near 0.8 on 300 items has a standard error of about the square
+      root of 0.8 x 0.2 / 300, roughly 2.3 points, so two runs of equal
+      quality differ by this much routinely. The useful evidence is paired.
+      First, the noise floor: run the same level twice at temperature 0 and
+      count the tickets that change. On a local server with a fixed seed that
+      count is often zero, which makes the comparison cleaner than with a
+      hosted API. Second, the disagreements between levels: on how many
+      tickets did the two give different categories, and of those, how many
+      did each get right? If they disagree on 10 and split 7 to 3 in favour
+      of 8-bit, that is suggestive; if they disagree on 4 and 8-bit wins all
+      4, look at which tickets - if all four are Spanish or mixed, the
+      quantisation is costing you on the hard slice specifically. Then weigh
+      it against what 4-bit bought: roughly half the memory and usually more
+      tokens per second. On most laptops a one-point difference you cannot
+      distinguish from noise does not justify doubling the memory. The honest
+      statement is "no measurable difference at this sample size", not "4-bit
+      is as good".
+  - prompt: "A colleague says running the model locally is free. Using the call log, make the cost comparison properly and list the reasons to run locally that survive it."
+    answer_key: >-
+      Local inference has no per-token charge, which is different from free.
+      You pay for hardware, electricity, the time to set it up and keep it
+      running, and usually a quality gap. Against that, look at what the
+      hosted call costs. In the log, ticket_triage on qh-small is $0.0347 for
+      a day of 244 calls, about $12.65 a year. No machine, and no hour of
+      anyone's time, is cheaper than that. The comparison changes at high
+      volume: a feature making tens of millions of small calls a month on a
+      mid-priced tier can cost more than a dedicated GPU server, and then you
+      compute a break-even from hardware cost per month divided by hosted
+      cost per request. Do that sum before deciding; most features are
+      nowhere near it. The reasons that survive are not about price. Data
+      that must not leave your network or your country. Working offline or
+      on a device. A model version that never changes underneath you, since
+      you hold the file. No rate limits except your own hardware. Latency
+      without a network hop for very short outputs. And the ability to
+      fine-tune the weights, which node 5.3 uses. If none of those apply and
+      the volume is modest, hosted is the cheaper and better answer, and
+      saying so is a legitimate result of this session.
+  - prompt: "Your local server returned sensible answers for short tickets and nonsense for a long handbook prompt, with no error. What are the likely causes and how do you check each?"
+    answer_key: >-
+      The first suspect is the context window. A local server allocates a
+      context of a fixed size when it loads the model, and the default is
+      often only a few thousand tokens - much smaller than the model's
+      maximum, to save memory. When a prompt exceeds it, many servers
+      truncate silently, typically dropping the earliest part of the prompt,
+      which is where your instructions are. The model then answers a question it never
+      saw. Check by reading prompt_tokens in the usage block and comparing it
+      with a token count of what you sent (node 0.2), and by reading the
+      server's startup log for the context size; then set the size explicitly.
+      Memory grows with it, because the server keeps per-token state for the
+      whole window. The second suspect is the chat template. Instruct models
+      are trained on conversations wrapped in specific marker tokens; the
+      server normally applies the right template from the model file's
+      metadata, but a wrong or missing one produces rambling or repeated
+      output. Check by using the chat endpoint rather than raw completion and
+      by printing the rendered prompt if the server allows it. Third, memory
+      pressure: if the model no longer fits in RAM the machine swaps, and
+      speed collapses, though output stays correct. Short tickets working and
+      long prompts failing points firmly at the first cause.
+reflection_prompt: "Before measuring, how large did you expect the quality gap between the local model and the hosted one to be, and between 4-bit and 8-bit? Which of the two guesses was further off?"
+struggle_signals:
+  - "learner rewrites the harness for the local model instead of swapping the base URL"
+  - "learner reports tokens per second from a three-token classification output"
+  - "learner compares quantisation levels without a same-level noise floor"
+  - "learner concludes local is cheaper without pricing the hosted alternative"
+  - "learner does not notice silent context truncation on long prompts"
+---
+
+## Why this node exists
+
+So far every model you have called has been someone else's computer. That is
+the right default. But a large class of models can be downloaded as a file and
+run on hardware you control, and a working engineer should be able to say, with
+numbers, when that is worth doing.
+
+There is a second reason. Running a model yourself removes the mystery. A model
+turns out to be a file of a known size that a program loads into memory and
+runs at a measurable speed. Node 5.3 (Fine-tuning: when, and how) needs that
+picture, because fine-tuning is editing that file.
+
+## What "open-weight" means
+
+A language model is two things. The **architecture** is ordinary code: a fixed
+sequence of arithmetic operations. The **weights** (also called parameters) are
+the numbers those operations use - billions of them, set by training. The
+architecture is small and generic. The weights are the model.
+
+An **open-weight** model is one whose weights file is published for download.
+That is narrower than open source: you usually do not get the training data or
+training code, and the licence varies from permissive to "research only". Read
+it before building a product on one.
+
+Sizes are quoted in parameters. Hosted flagship models are not published and
+are very large. Open-weight models come in every size; the ones that run on a
+laptop are roughly 0.5 to 8 billion parameters. You want an **instruct** or
+**chat** variant, which has been trained to follow instructions in a
+conversation, rather than a base model, which only continues text.
+
+## Quantisation in one page
+
+The size of the file is parameters times bits per parameter.
+
+| Bits per weight | 3-billion-parameter model |
+|---|---|
+| 16 (as trained) | 6.0 GB |
+| 8 | 3.0 GB |
+| 4 | 1.5 GB |
+
+**Quantisation** is storing each weight with fewer bits than it was trained
+with. At 4 bits a weight can take one of 16 values, so each small block of
+weights is given a scale and every weight is rounded to the nearest level. You
+lose precision in every weight and, usually, lose surprisingly little quality,
+because each output depends on the sum of a huge number of weights and small
+rounding errors mostly cancel.
+
+What to expect, as tendencies to check and not as facts to rely on:
+
+- 8-bit is close to indistinguishable from the original.
+- 4-bit costs a little quality and is the common choice on small hardware.
+- Below 4 bits quality falls off quickly.
+- Small models suffer more from the same quantisation than large ones.
+
+Files are labelled with schemes rather than a plain bit count, and a "4-bit"
+file typically averages 4.5 to 5 bits per weight because some layers are kept
+at higher precision. The checklist asks you to compute the effective figure
+from the file size.
+
+Why it also buys speed: on a CPU, generating one token means reading
+essentially all the weights from memory once. Fewer bytes to read usually means
+more tokens per second. Whether that holds on your machine is a measurement.
+
+## The session
+
+Dataset: [`tickets.jsonl`](/datasets/ai/tickets.jsonl) with
+[`tickets-labels.jsonl`](/datasets/ai/tickets-labels.jsonl), and the harness
+you already have.
+
+### 1. Pick a model that fits
+
+Choose a small instruct model, 1 to 4 billion parameters, that is offered in
+both a roughly 4-bit and a roughly 8-bit quantisation. Budget memory as the
+file size plus one to two gigabytes. A laptop with 8 GB of RAM runs a
+3-billion-parameter model at 4 bits comfortably and at 8 bits tightly. No GPU
+is required for this session; if you have none and little RAM, pick a
+1-billion-parameter model or use a free notebook GPU.
+
+Compute the expected sizes before downloading, then compare with the files.
+
+### 2. Serve it behind the interface you already use
+
+Ollama and llama.cpp's `llama-server` are the two common local servers. Both
+expose an HTTP endpoint that accepts the widely copied OpenAI-style
+chat-completions request - a `model`, a list of `messages`, and optional
+sampling parameters - on localhost. Your client from node 0.5 (A client you can
+trust) should need two changes:
+
+```python
+# make_client stands for whatever your own client's constructor is called
+client = make_client(
+    base_url="http://localhost:11434/v1",  # wherever your server listens
+    model="my-small-model-q4",
+)
+```
+
+If your client needs more than that, the client was coupled to one provider,
+and fixing that coupling is part of the session. The response has the same
+shape, including a `usage` block.
+
+### 3. Measure speed and memory
+
+Speed needs a long enough output to measure. Use a reply-drafting prompt on 20
+tickets, at least 100 output tokens each, with streaming on:
+
+```
+generation tokens/sec = output_tokens / (total_time - time_to_first_token)
+```
+
+Time to first token is mostly the server reading your prompt, which has its own
+speed; keep the two apart. Record peak memory of the server process from your
+system monitor. Do all of it at both quantisation levels, with nothing else
+heavy running.
+
+### 4. Run the harness
+
+All 300 tickets, triage prompt, temperature 0, both levels. Count unparseable
+responses as wrong. Most local servers can constrain output to a JSON schema,
+which removes most format failures; use it (node 1.3, Structured output you can
+parse).
+
+Then run one level a second time and count changed answers. Then count
+disagreements between the two levels. Question 2 is about reading those three
+numbers together.
+
+### 5. Put it in the table from node 5.1
+
+Add two rows: local 4-bit and local 8-bit. Score, tokens per second, memory,
+and a marginal cost of zero. Then do the cost comparison question 3 asks for.
+
+## When local is the right call
+
+| Situation | Hosted | Local |
+|---|---|---|
+| Modest volume, best quality wanted | yes | |
+| Data may not leave your network | | yes |
+| Must work offline or on a device | | yes |
+| Model must never change underneath you | | yes |
+| Very high volume of small, easy calls | maybe | maybe - compute the break-even |
+| You need to fine-tune the weights | sometimes | yes |
+| Nobody on the team wants to run a server | yes | |
+
+"It is free" is not in the table. Question 3 says why.
+
+## Common walls
+
+**It is far slower than you expected.** Check that the model fits in RAM. Once
+the machine starts swapping, speed drops by an order of magnitude. Use a
+smaller model or the 4-bit file.
+
+**Long prompts give nonsense.** The server's default context window is
+probably a few thousand tokens and it truncates without telling you. Set it
+explicitly and check `prompt_tokens` in the usage block.
+
+**The output rambles or repeats.** Usually the wrong chat template or a base
+model instead of an instruct one. Use the chat endpoint, and a model whose name
+says instruct or chat.
+
+**The first request takes a long time.** That is the model loading from disk.
+Send one warm-up request before timing anything.
+
+**The local model scores far below the hosted tier.** For a small model that is
+the expected result on the hard tickets, and it is the finding. Look at where
+it loses - Spanish, mixed, injected - before deciding the model is useless. On
+the plain tickets it may well be good enough.
+
+## Before you move on
+
+You have run a model as a file on your own machine and measured what precision
+is worth. Node 5.3 (Fine-tuning: when, and how) takes the next step: instead of
+only shrinking the weights, changing them - and asking first whether you
+should.

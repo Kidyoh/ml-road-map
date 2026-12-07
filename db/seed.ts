@@ -87,10 +87,11 @@ async function main() {
   }
 
   await db.transaction(async (tx) => {
-    for (const { frontmatter, contentHash } of loaded) {
+    for (const { frontmatter, contentHash, roadmap } of loaded) {
       const nodeId = frontmatter.id;
 
       const fields = {
+        roadmap,
         phase: frontmatter.phase,
         orderIndex: frontmatter.order_index,
         title: frontmatter.title,

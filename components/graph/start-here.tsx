@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { NodeSummary } from "@/lib/progress";
+import { localNodeId } from "@/lib/roadmaps";
 
 /**
  * The card a learner lands on. Answers, before they click anything: what is the
@@ -55,7 +56,7 @@ export function StartHere({
         <div>
           <h2 className="text-xl font-semibold tracking-tight">
             <span className="text-muted-foreground font-mono text-base">
-              {node.id}
+              {localNodeId(node.id)}
             </span>{" "}
             {node.title}
           </h2>

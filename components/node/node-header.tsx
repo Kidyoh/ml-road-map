@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui/badge";
+import { localNodeId } from "@/lib/roadmaps";
 
 export function NodeHeader({
   id,
@@ -15,7 +16,7 @@ export function NodeHeader({
     <header className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline" className="font-mono">
-          {id}
+          {localNodeId(id)}
         </Badge>
         <span className="text-muted-foreground text-xs tracking-widest uppercase">
           Phase {phase}

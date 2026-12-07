@@ -1,0 +1,257 @@
+---
+id: "ai-3.1"
+phase: 3
+order_index: 1
+title: "Embeddings and similarity"
+slug: embeddings-and-similarity
+prereqs: ["ai-2.1"]
+status: "published"
+goal: "Turn text into vectors, rank documents by similarity to a query, and show a case where semantic similarity returns the wrong document."
+resources:
+  primary:
+    name: "Sentence Transformers documentation"
+    url: "https://sbert.net/"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "OpenAI - Embeddings guide"
+    url: "https://platform.openai.com/docs/guides/embeddings"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "Write cosine similarity, top-k search, recall@k and MRR in plain Python and prove them against a fixture of 60 passage vectors and 20 labelled queries where every metric has one right answer. Then embed 200 real support tickets with any embedding model you can reach and hunt for queries where the top hit is wrong."
+  dataset: "/datasets/ai/retrieval.json"
+  difficulty: "medium"
+checklist:
+  - "My own cosine function, written without a similarity library, gives cosine(q-01, p-01) = 0.528 and cosine(q-01, p-02) = -0.126"
+  - "For q-01 my top hit is p-37 with cosine 0.744, which is not a gold passage; the three gold passages p-01, p-31 and p-43 sit at ranks 5, 16 and 9"
+  - "My vector recall@5 averaged over the 20 queries is 0.433, which is 26 of the 60 gold passages found"
+  - "The top hit is a gold passage for 7 of the 20 queries, and at least one gold passage is in the top 5 for 16 of the 20"
+  - "My MRR over the 20 queries is 0.541 and my recall@20 is 0.867"
+  - "I embedded the first 200 tickets of tickets.jsonl with one named embedding model, and my array has shape (200, d) with d written down; only 150 of the 200 texts are distinct"
+  - "I searched for the bare string QH-28041 and recorded the rank at which T-0004, the only ticket of the 200 that contains it, came back"
+  - "I wrote down at least 3 queries where the top hit is the wrong ticket, each with the ticket returned and a one-line reason"
+  - "For each of the 200 tickets I found its nearest other ticket and recorded the share that have the same category in tickets-labels.jsonl, next to the 0.21 that random pairing would give"
+  - "I embedded one query with a second model, compared it against vectors from the first, and recorded what happened"
+questions:
+  - prompt: "Explain to a developer who has never done machine learning what an embedding is, and why cosine similarity between two of them can rank documents. Say what you must never do with vectors from two different models."
+    answer_key: >-
+      An embedding model is a function from a piece of text to a fixed-length
+      list of numbers, typically a few hundred to a few thousand of them. The
+      model was trained on a very large number of text pairs that belong
+      together (a question and its answer, a title and its article) so that
+      texts people would call related come out as lists that point in a
+      similar direction, and unrelated texts come out pointing elsewhere. No
+      single number in the list means anything on its own; only the geometry
+      between whole vectors carries information. Cosine similarity measures
+      the angle between two vectors: the dot product divided by both lengths,
+      so 1 means the same direction, 0 means unrelated, and negative values
+      mean opposed. Ranking is then just arithmetic: embed every document
+      once, embed the query, compute one cosine per document and sort. That
+      works because the training objective was, in effect, "make this number
+      high for related pairs". The rule about models: every model defines its
+      own space. Dimension 17 of one model has nothing to do with dimension
+      17 of another, and even two versions of the same model are not
+      comparable. Query and documents must be embedded by the same model, and
+      changing the model means re-embedding the whole corpus.
+  - prompt: "On retrieval.json the same vector ranking scores 0.433 on recall@5, 0.80 on 'at least one gold passage in the top 5', and 0.541 on MRR. Explain what each number measures and which one you would watch if the top 5 passages are about to be pasted into a prompt."
+    answer_key: >-
+      Each query has three gold passages. Recall@5 is the fraction of those
+      three that appear in the top 5, averaged over queries: 26 of 60 gold
+      passages were found, so 0.433. The hit rate asks a weaker question, was
+      at least one gold passage in the top 5, and 16 of 20 queries pass, so
+      0.80. MRR looks only at the first gold passage: take one over its rank
+      (1, 0.5, 0.333 and so on) and average; 0.541 says the first relevant
+      passage typically sits around rank 2. None of them is wrong; they
+      answer different questions, and quoting 0.80 as "recall" when a
+      colleague means 0.433 is how two people argue past each other. Which
+      to watch depends on the task. If one passage is enough to answer, the
+      hit rate is the honest ceiling on answer quality. If the answer needs
+      all the evidence (a comparison, a list, a policy with exceptions),
+      recall@5 is the one, because a model given one of three needed passages
+      will answer confidently from a third of the facts. MRR matters most
+      when only the top one or two results are used, or shown to a person.
+      Always say which definition a number uses.
+  - prompt: "Describe a query from your ticket session where the most similar ticket was the wrong one, and explain precisely what 'similar' meant to the model in that case."
+    answer_key: >-
+      The reliable example is an identifier. Searching for QH-28041 should
+      return T-0004, the only ticket that mentions that order, but an
+      embedding model has no reason to place QH-28041 far from QH-28014:
+      both are rare strings that it breaks into a few sub-word pieces, and
+      what it encodes is roughly "a message about an order number". So the
+      top hits are tickets about orders in general, and the right one
+      appears wherever chance puts it. A second example is negation: "I do
+      not want a refund, just a replacement" lands next to refund requests,
+      because the two share a topic and the model encodes topic far more
+      strongly than polarity. A third is the duplicate: 50 of the 200
+      tickets repeat another one's text, so a top 5 can be the same sentence
+      five times. In every case "similar" meant "about the same subject, in
+      similar words", which is what the model was trained to capture. It
+      did not mean "contains this exact string", "agrees with this
+      statement" or "answers this question". Retrieval needs the last of
+      those, and similarity is only a proxy for it. The fixes come later in
+      the phase: keyword search for exact strings in node 3.3 and a
+      reranker in node 3.4.
+reflection_prompt: "Before you ran the ticket searches, which kinds of query did you expect embeddings to get wrong? Which failure surprised you, and what does it tell you about the queries your own users would type?"
+struggle_signals:
+  - "learner calls a library for cosine and cannot reproduce 0.528 by hand"
+  - "learner reports hit rate as recall@5, or the reverse"
+  - "learner compares vectors produced by two different embedding models"
+  - "learner tries only queries that work and reports no wrong top hit"
+  - "learner re-embeds the corpus on every query instead of storing the vectors"
+---
+
+## Why this node exists
+
+A model can only use what is in its context window, and node 0.2 (Tokens and the
+context window) showed that the window is finite and that you pay for every
+token in it. Your company's documents do not fit. So before each call something
+has to choose the handful of passages worth sending, and that something is
+search. This phase builds that search and then measures it as strictly as phase
+2 measured prompts.
+
+The first building block is the embedding. It looks like magic and it is
+arithmetic, and the fastest way to believe that is to do the arithmetic yourself
+on vectors small enough to print.
+
+## What an embedding is
+
+An embedding model is a function: text in, a fixed-length list of numbers out.
+A sentence might become 384 numbers, or 1,536, depending on the model. That list
+is a vector, and you can think of it as a point in a space with that many
+dimensions.
+
+The model was trained on enormous numbers of text pairs that belong together,
+and adjusted until related texts landed close to each other. Nobody decided what
+dimension 12 means. No single number means anything. The only information is in
+how vectors sit relative to one another.
+
+Three consequences you will rely on:
+
+- **You call it like any other API.** Send text, get numbers back, pay per
+  token. It is a different, much cheaper model than the one that writes answers.
+- **Documents are embedded once and stored.** Only the query is embedded at
+  search time.
+- **Every model has its own space.** Vectors from two models, or two versions of
+  one model, cannot be compared. Change the model and you re-embed everything.
+
+## The session
+
+### 1. Cosine similarity, by hand
+
+[`retrieval.json`](/datasets/ai/retrieval.json) holds 60 passages and 20
+queries, each an 8-dimensional vector. Real embeddings are longer; the maths is
+identical. Each query also lists the three passages a person marked as relevant,
+its `gold` ids.
+
+```python
+import json, math
+
+data = json.load(open("retrieval.json"))
+passages = {p["id"]: p["vector"] for p in data["passages"]}
+queries = data["queries"]
+
+def cosine(a, b):
+    dot = sum(x * y for x, y in zip(a, b))
+    return dot / (math.hypot(*a) * math.hypot(*b))
+```
+
+Check it: `cosine(q-01, p-01)` is 0.528 and `cosine(q-01, p-02)` is -0.126. If
+you get those, your function is right. Do not import one yet.
+
+These vectors have length 1, as most embedding APIs return them. For unit
+vectors the dot product *is* the cosine, which is why vector stores offer "dot
+product" as a faster equivalent.
+
+### 2. Top-k search
+
+Score every passage against the query, sort by score descending, and break ties
+by id ascending so that your ranking is reproducible. That is the whole
+algorithm. It is called exact or brute-force search, and at 60 vectors, or
+60,000, it is the correct choice.
+
+For `q-01` the top hit is `p-37` at 0.744. It is not gold. The gold passages
+are at ranks 5, 16 and 9. Your first search result is already wrong, and nothing
+is broken: the nearest passage is simply not a relevant one.
+
+### 3. Three metrics for one ranking
+
+| Metric | Definition | Value here |
+|---|---|---|
+| recall@5 | share of a query's gold passages in the top 5, averaged over queries | 0.433 |
+| hit rate@5 | share of queries with at least one gold passage in the top 5 | 0.80 |
+| MRR | mean of 1 / rank of the first gold passage | 0.541 |
+
+Compute all three. Then compute recall@20, which is 0.867, and keep that number
+in mind: it says most of what you need is in the top 20, just not in the top 5.
+Node 3.4 (Reranking) is built on that gap.
+
+### 4. Now with real text
+
+Take the first 200 tickets from `tickets.jsonl`, the file you labelled against
+in phase 2. Embed each `text` with any embedding model you have: a hosted
+embeddings endpoint, or a small open model run locally with the
+sentence-transformers library. Save the result as a NumPy array on disk. You
+should embed once and never again.
+
+```python
+import numpy as np
+
+vectors = np.array(embed([t["text"] for t in tickets]))   # your embed()
+vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+
+def search(query, k=5):
+    q = np.array(embed([query])[0])
+    scores = vectors @ (q / np.linalg.norm(q))
+    return np.argsort(-scores)[:k]
+```
+
+Sanity-check the embeddings before trusting them. For each ticket, find its
+nearest *other* ticket and look up both categories in `tickets-labels.jsonl`. If
+neighbours were random, about 21% would share a category. Yours should be far
+above that. If it is not, you have a bug, usually a shuffled index.
+
+### 5. Hunt for wrong answers
+
+Search results that look reasonable teach you nothing. Go looking for these:
+
+- **An identifier.** Search for `QH-28041`. Exactly one of your 200 tickets
+  contains it. Record where it ranks.
+- **A negation.** "I do not want a refund."
+- **Another language.** A Spanish query for an English ticket, and the reverse.
+- **A duplicate.** Only 150 of the 200 texts are distinct. See what a top 5
+  looks like when the best match exists four times.
+
+Write down three failures with the ticket returned and why. Question 3 asks for
+one of them.
+
+### 6. Mix two models, once
+
+Embed one query with a different model and compare it against your stored
+vectors. Either the dimensions differ and the code crashes, or they match and
+you get confident nonsense. The second outcome is the dangerous one, and it is
+what a silent model upgrade does to a production index.
+
+## Common walls
+
+**Everything scores between 0.7 and 0.9.** Normal for many models. Cosine values
+are only meaningful relative to each other for one model, so never carry a
+threshold such as "above 0.8 is relevant" from one model to another.
+
+**Your numbers are close but not equal.** Check the tie-break, check that
+recall divides by 3 gold passages rather than by 5 results, and check that MRR
+uses the *first* gold passage only.
+
+**The embedding call is slow.** Send texts in batches, not one request per
+text. Node 0.4 (Cost, latency and rate limits) applies unchanged.
+
+**Some models want a prefix.** Several embedding models expect queries and
+documents to be marked differently, with an instruction prefix or a parameter.
+Read the model card. Getting this wrong costs recall without raising an error.
+
+## Before you move on
+
+You searched whole tickets, one or two sentences each. Real documents are
+pages long, and one vector cannot represent a page. Node 3.2 (Chunking) is
+about cutting documents into pieces, and about how the cut decides what can be
+found.

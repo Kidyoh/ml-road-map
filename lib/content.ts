@@ -12,10 +12,18 @@ import { join } from "node:path";
 import matter from "gray-matter";
 
 import { nodeFrontmatterSchema, type NodeFrontmatter } from "./content-schema";
+import {
+  localNodeId,
+  roadmapOfId,
+  ROADMAPS,
+  type Roadmap,
+  type RoadmapId,
+} from "./roadmaps";
 
 export const CONTENT_DIR = join(process.cwd(), "content");
 
 export type LoadedNode = {
+  roadmap: RoadmapId;
   frontmatter: NodeFrontmatter;
   /** MDX body with frontmatter stripped. Compiled at render time. */
   body: string;
@@ -52,13 +60,26 @@ export class ContentError extends Error {
   }
 }
 
-async function listMdxFiles(): Promise<string[]> {
-  const entries = await readdir(CONTENT_DIR, { withFileTypes: true });
+/** Where a roadmap's phase-N and exams directories live. */
+export const roadmapContentDir = (roadmap: Roadmap) =>
+  roadmap.contentDir ? join(CONTENT_DIR, roadmap.contentDir) : CONTENT_DIR;
+
+async function listMdxFiles(roadmap: Roadmap): Promise<string[]> {
+  const root = roadmapContentDir(roadmap);
+  let entries;
+  try {
+    entries = await readdir(root, { withFileTypes: true });
+  } catch (err) {
+    // A roadmap in the registry with no directory yet has no nodes. That is
+    // an empty roadmap, not a broken build.
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw err;
+  }
   const files: string[] = [];
 
   for (const entry of entries) {
     if (!entry.isDirectory() || !entry.name.startsWith("phase-")) continue;
-    const phaseDir = join(CONTENT_DIR, entry.name);
+    const phaseDir = join(root, entry.name);
     for (const file of await readdir(phaseDir)) {
       if (file.endsWith(".mdx")) files.push(join(phaseDir, file));
     }
@@ -74,6 +95,7 @@ async function listMdxFiles(): Promise<string[]> {
  */
 async function parseFile(
   absolutePath: string,
+  roadmap: Roadmap,
 ): Promise<{ node: LoadedNode } | { issues: ContentIssue[] }> {
   const filePath = absolutePath
     .slice(process.cwd().length + 1)
@@ -96,10 +118,24 @@ async function parseFile(
     return { issues: [{ filePath, message: "MDX body is empty" }] };
   }
 
+  // The directory decides the roadmap and the id has to agree, or a node would
+  // be seeded into one roadmap while its progress rows are keyed for another.
+  if (roadmapOfId(parsed.data.id).id !== roadmap.id) {
+    return {
+      issues: [
+        {
+          filePath,
+          message: `id "${parsed.data.id}" does not belong to the ${roadmap.name} roadmap - ids here ${roadmap.idPrefix ? `start with "${roadmap.idPrefix}"` : "have no prefix"}`,
+        },
+      ],
+    };
+  }
+
   // The filename encodes id and slug. Keeping them in sync means a node can be
-  // found on disk from its URL without an index.
+  // found on disk from its URL without an index. The roadmap prefix is left
+  // off the filename - the directory already says it.
   const fileName = filePath.split("/").pop()!;
-  const expectedName = `${parsed.data.id}-${parsed.data.slug}.mdx`;
+  const expectedName = `${localNodeId(parsed.data.id)}-${parsed.data.slug}.mdx`;
   if (fileName !== expectedName) {
     return {
       issues: [
@@ -111,7 +147,7 @@ async function parseFile(
     };
   }
 
-  const expectedDir = `content/phase-${parsed.data.phase}/`;
+  const expectedDir = `content/${roadmap.contentDir ? `${roadmap.contentDir}/` : ""}phase-${parsed.data.phase}/`;
   if (!filePath.startsWith(expectedDir)) {
     return {
       issues: [
@@ -122,6 +158,7 @@ async function parseFile(
 
   return {
     node: {
+      roadmap: roadmap.id,
       frontmatter: parsed.data,
       body,
       contentHash: createHash("sha256").update(raw.trim()).digest("hex"),
@@ -131,27 +168,31 @@ async function parseFile(
 }
 
 /**
- * Load every node. Throws ContentError listing every per-file problem at once.
+ * Load every node of every roadmap, the first roadmap's nodes first. Throws
+ * ContentError listing every per-file problem at once.
  * Cross-file checks (duplicate ids, cycles, reachability) live in
  * scripts/validate-content.ts so this stays usable from a request path.
  */
 export async function loadAllNodes(): Promise<LoadedNode[]> {
-  const files = await listMdxFiles();
   const nodes: LoadedNode[] = [];
   const issues: ContentIssue[] = [];
 
-  for (const file of files) {
-    const result = await parseFile(file);
-    if ("node" in result) nodes.push(result.node);
-    else issues.push(...result.issues);
+  for (const roadmap of ROADMAPS) {
+    for (const file of await listMdxFiles(roadmap)) {
+      const result = await parseFile(file, roadmap);
+      if ("node" in result) nodes.push(result.node);
+      else issues.push(...result.issues);
+    }
   }
 
   if (issues.length > 0) throw new ContentError(issues);
 
-  return nodes.sort((a, b) =>
-    a.frontmatter.phase !== b.frontmatter.phase
-      ? a.frontmatter.phase - b.frontmatter.phase
-      : a.frontmatter.order_index - b.frontmatter.order_index,
+  const rank = new Map(ROADMAPS.map((r, i) => [r.id, i]));
+  return nodes.sort(
+    (a, b) =>
+      rank.get(a.roadmap)! - rank.get(b.roadmap)! ||
+      a.frontmatter.phase - b.frontmatter.phase ||
+      a.frontmatter.order_index - b.frontmatter.order_index,
   );
 }
 

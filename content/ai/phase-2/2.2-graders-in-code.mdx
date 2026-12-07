@@ -1,0 +1,290 @@
+---
+id: "ai-2.2"
+phase: 2
+order_index: 2
+title: "Graders in code"
+slug: graders-in-code
+prereqs: ["ai-2.1"]
+status: "published"
+goal: "Score model outputs with deterministic code wherever that is possible - exact match, schema checks, numeric tolerance, set overlap - and know the limits of each."
+resources:
+  primary:
+    name: "Task-Specific LLM Evals that Do & Don't Work - Eugene Yan"
+    url: "https://eugeneyan.com/writing/evals/"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "Understanding JSON Schema"
+    url: "https://json-schema.org/understanding-json-schema/"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "Write four graders for the triage task - schema, exact match, numeric tolerance, set overlap - in evals/graders.py. Prove them on baselines whose scores are known before you grade a single model output, then run your prompt over the 40 working items and read 20 results by hand to count the outputs your graders fail that a person would accept."
+  dataset: "/datasets/ai/tickets-labels.jsonl"
+  difficulty: "medium"
+checklist:
+  - "Feeding each of the 300 label rows back through my schema grader as its own output passes 300 of 300"
+  - "My exact-match grader scores the constant answer billing at 87 of 300 (0.290) on category and the constant answer urgent at 110 of 300 (0.367) on priority"
+  - "My regex baseline for order_id (first match of QH- followed by 5 digits, else null) scores 300 of 300 against the labels"
+  - "My numeric grader, tolerance 0.005, scores the baseline 'first $ figure in the text, else null' at 276 of 300 (0.920) overall and 0 of 24 on the tickets that have a $ figure and a null label"
+  - "The constant answer null scores 258 of 300 (0.860) on refund_amount under the same grader"
+  - "Scoring the set of ticket ids whose text contains $ against the set with a non-null refund_amount gives precision 0.636, recall 1.000 and Jaccard 0.636 over all 300, and precision 0.250, recall 1.000 over T-0001 to T-0020"
+  - "My numeric grader accepts 54.199 for an expected 54.20 and rejects 54.25, rejects 0 when the expected value is null, and accepts null for null"
+  - "I recorded my prompt's pass rate on the 40 working items for schema validity, category, priority, order_id and refund_amount separately, plus the all-fields-correct rate, and the all-fields rate is the lowest of the six numbers or tied for it"
+  - "I checked 20 graded outputs by hand, including every failure up to 20, and recorded how many failures a person would accept (false failures) and how many passes a person would reject (false passes)"
+  - "For each false failure I found I wrote down whether I fixed the grader or the prompt, and my grader has a unit test for each one I fixed there"
+questions:
+  - prompt: "The 'first $ figure' baseline scores 0.920 on refund_amount with no model at all. Explain what that number tells you about the grader, the dataset and how to report a model's score on this field."
+    answer_key: >-
+      It tells me the grader works: it produced a number I could predict by
+      counting, which is the point of running a baseline before a model. It also
+      tells me the overall accuracy on this field is nearly useless as a headline.
+      Of 300 tickets, 234 have no dollar figure and a null label, and 42 have a
+      figure that is the refund, so 276 are right for any rule that copies the
+      first amount it sees. The remaining 24 are the whole test: tickets that
+      mention an amount without asking for it back. The baseline gets 0 of 24
+      there. A model that scores 0.95 overall could be getting 9 of those 24 right
+      or all 24 with a few slips elsewhere, and the two are very different
+      systems. So the report for this field has three numbers: overall, the
+      baseline it has to beat (0.920, or 0.860 for always-null), and the score on
+      the trap slice on its own. More generally, a score means nothing until it
+      sits next to the score of the dumbest thing that could work. When the dumb
+      thing is at 0.92, there are only eight points of headroom, they are all in
+      one slice, and that slice is where to look. This is why node 2.1 made you
+      put at least five of these tickets in the golden set.
+  - prompt: "Your exact-match grader failed an output of 'Billing' against an expected 'billing'. Give the argument for fixing the grader, the argument for fixing the prompt, and a rule for choosing."
+    answer_key: >-
+      For fixing the grader: a person reading the output would call it correct,
+      the model understood the ticket, and a grader that fails it is measuring
+      capitalisation instead of triage. Leaving it strict understates the prompt
+      and, worse, makes scores move when formatting drifts for reasons that have
+      nothing to do with quality. For fixing the prompt: the output is consumed by
+      code. If the downstream system does a dictionary lookup on the category, the
+      capital B is a production bug, and a lenient grader would hide it. The rule
+      I use: the grader should be exactly as strict as the consumer of the
+      output. If my own code lower-cases the field before using it, the grader
+      lower-cases too, and I do it in one shared normalise function so the two
+      cannot drift apart. If the consumer is strict, the grader stays strict and
+      the fix belongs in the prompt or in schema-constrained output from node 1.3
+      (Structured output you can parse). A second rule sits under it: normalise
+      presentation, never meaning. Case, surrounding whitespace, a trailing full
+      stop and code fences are presentation. Mapping 'payment' to 'billing' or 0
+      to null is a decision about meaning, and a grader that makes those
+      decisions is no longer checking the model, it is doing the model's job.
+      Either way the choice gets written down and gets a unit test.
+  - prompt: "You report a pass rate per field and an all-fields-correct rate. Why is the all-fields rate the lowest, and when is each of the two kinds of number the right one to look at?"
+    answer_key: >-
+      An item counts as all-fields-correct only if every grader passes on it, so
+      the set of such items is the intersection of the per-field passing sets and
+      cannot be larger than the smallest of them. If errors on different fields
+      were independent, the all-fields rate would be near the product of the
+      per-field rates: four fields at 0.95 each give about 0.81. In practice
+      errors cluster, a ticket the model misreads tends to be wrong in several
+      fields at once, so the real figure is usually somewhat above the product
+      and still clearly below any single field. The all-fields rate is the one
+      that matches what a user experiences: a triage record with the right
+      category and the wrong refund amount is a wrong record, and somebody has to
+      correct it. It is the number to gate a release on. The per-field rates are
+      diagnostic. They tell me where the loss is, and a change that moves category
+      from 0.85 to 0.95 is visible there even when the all-fields rate barely
+      moves because refund errors are still dragging it down. So: decide with the
+      strict combined number, debug with the per-field ones, and never report the
+      average of the per-field rates as if it were the combined one. That average
+      is higher than what any user sees.
+  - prompt: "Name one kind of output in the Quillhaven support product that none of your four graders can score, and say exactly why each grader fails on it."
+    answer_key: >-
+      The reply a support agent would send to the customer. Take a drafted reply
+      to a double-charge ticket. Exact match fails because there are thousands of
+      acceptable replies and the chance of matching a reference string is zero;
+      it would score every good draft as wrong. A schema check can confirm the
+      output is a non-empty string under some length, or that a JSON wrapper has
+      the right keys, and nothing about whether the text is any good. Numeric
+      tolerance applies only to the amount, if I extract it, and a reply can quote
+      the right amount while promising a refund the agent has no authority to
+      give. Set overlap is the closest: I could require that the reply mentions
+      the order id and an apology and measure recall of required elements. That
+      catches omissions and is worth doing as a cheap first gate, but it cannot
+      tell a reply that says the refund is approved from one that says it is
+      refused, since both contain the same tokens. What is missing in every case
+      is a judgement about meaning and tone against a policy. That needs a reader.
+      The reader can be a person, which does not scale to every prompt change, or
+      a model given a rubric, which scales and has to be checked against a
+      person first. Node 2.3 (Using a model as a judge, and checking it) builds
+      that, and keeps the code graders as the first, cheap layer in front of it.
+reflection_prompt: "Which of your graders did you trust least after reading 20 outputs by hand, and what did you change about it - or decide not to change?"
+struggle_signals:
+  - "learner runs graders on model output before testing them on a baseline with a known score"
+  - "learner reports one overall accuracy and no per-slice or baseline figure"
+  - "learner loosens a grader until the pass rate looks good"
+  - "learner drops unparseable outputs instead of counting them as failures"
+  - "learner never reads graded outputs by hand"
+---
+
+## Why this node exists
+
+A golden set is inputs and expected outputs. A grader is the function that
+looks at what the model returned and says pass or fail. Wherever that function
+can be ordinary code, it should be: code is free to run, gives the same answer
+every time, and can be unit tested. A model used as a grader is none of those
+things, which is why it gets a node of its own next and why you reach for it
+only when code cannot do the job.
+
+The catch is that a grader is software, and software has bugs. A grader that is
+too strict tells you a good prompt is bad. A grader that is too loose tells you
+a bad prompt is good, and you ship it. Both happen all the time, so in this node
+you test the graders before you trust anything they say about a model.
+
+## The session
+
+Everything goes in `evals/graders.py`. Each grader takes the model's output and
+the expected value and returns a pass/fail and a reason string. Keep the reason:
+node 2.5 (Error analysis) reads them in bulk.
+
+### 1. Schema: is it even the right shape?
+
+Parse the raw text as JSON. Check the keys are exactly the four expected, the
+category and priority are from the allowed lists, `order_id` is null or matches
+`QH-` plus five digits, and `refund_amount` is null or a number.
+
+```python
+def grade_schema(raw: str) -> tuple[bool, str]:
+    try:
+        out = json.loads(raw)
+    except json.JSONDecodeError as err:
+        return False, f"not JSON: {err.msg}"
+    if not isinstance(out, dict) or set(out) != FIELDS:
+        return False, "wrong keys"
+    if out["category"] not in CATEGORIES:
+        return False, "category not allowed"
+    ...
+    return True, "ok"
+```
+
+A schema failure is a failure of the item. Count it. Do not skip the row and
+compute accuracy on the rows that parsed: the outputs that fail to parse are
+not a random sample, and dropping them inflates every other number.
+
+### 2. Exact match: category, priority, order id
+
+```python
+def grade_exact(got, want) -> bool:
+    return got == want
+```
+
+Use it for fields with one right answer from a closed list. It has no notion of
+nearly right, which is what you want for an enum and useless for prose.
+
+### 3. Numeric tolerance: refund amount
+
+```python
+def grade_amount(got, want, tol=0.005) -> bool:
+    if got is None or want is None:
+        return got is None and want is None
+    return abs(got - want) <= tol + 1e-9
+```
+
+Two things to notice. Null is handled before any arithmetic: null against a
+number is a fail, and 0 is not null (a refund of nothing and no refund request
+are different facts). And the tolerance is chosen from the unit: half a cent
+accepts float noise and rejects a wrong price. A tolerance of 1.0 would accept
+54.99 for 54.20, which is a different refund. The tiny `1e-9` is there because
+floats cannot represent most decimal fractions exactly.
+
+### 4. Set overlap: which tickets ask for a refund?
+
+Some outputs are a collection where order does not matter and partial credit
+does. Add one small batch prompt for this: give the model 20 tickets and ask
+for the ids of those requesting a refund. Grade the returned ids as a set.
+
+```python
+def overlap(got: set, want: set) -> tuple[float, float, float]:
+    hit = len(got & want)
+    precision = hit / len(got) if got else 1.0
+    recall = hit / len(want) if want else 1.0
+    jaccard = hit / len(got | want) if got | want else 1.0
+    return precision, recall, jaccard
+```
+
+Precision is the share of what the model returned that was right. Recall is the
+share of what it should have returned that it did. Jaccard is the size of the
+intersection over the size of the union, one number that punishes both kinds
+of error. If the expected set is A, B, C and the model returns B, C, D, E, the
+hit count is 2: precision 2/4, recall 2/3, Jaccard 2/5. You will meet precision
+and recall again in phase 3, where the set is retrieved passages.
+
+### 5. Test the graders on answers you already know
+
+Before any model output, run the graders on baselines you can score by
+counting. The checklist has the exact figures. Feed the label file to itself:
+everything passes. Answer `billing` every time: 87 of 300. Take the first dollar
+figure as the refund: 276 of 300, and none of the 24 traps. If your grader
+prints a different number, the grader is wrong, and you found out for free.
+
+Those baselines stay in the repo. They are also the floor your prompt has to
+clear, and for `refund_amount` the floor is 0.920.
+
+### 6. Grade your prompt, then read 20 by hand
+
+Run your current triage prompt over the 40 items in `golden.jsonl`. Record the
+schema pass rate, the pass rate for each of the four fields, and the
+all-fields-correct rate: the share of items where everything passed. Score the
+batch prompt separately, as precision and recall.
+
+Then open 20 graded outputs, every failure first, and judge each yourself.
+Count two things:
+
+- **False failures**: the grader said fail, you would accept it. `Billing`
+  with a capital, `"54.20"` as a string, JSON wrapped in a code fence, an
+  order id in lower case.
+- **False passes**: the grader said pass, you would not. Rarer with strict
+  graders, common once you start loosening them.
+
+For each false failure, decide where the fix goes, using question 2's rule: the
+grader is as strict as the code that consumes the output. Put any normalisation
+in one `normalise()` function that the grader and the application both import.
+
+## What each grader cannot do
+
+| Grader | Good for | Blind to |
+|---|---|---|
+| Schema | Shape, types, allowed values | Whether the values are right |
+| Exact match | Enums, ids, short canonical strings | Equivalent answers written differently |
+| Numeric tolerance | Amounts, counts, dates as numbers | Right number, wrong field or unit |
+| Set overlap | Lists where order does not matter | Meaning of the items; near-duplicates |
+
+All four compare against a reference. None can read. An output with no single
+reference, such as a drafted reply, needs a different kind of grader, and that
+is the next node.
+
+## What you have at the end
+
+```text
+evals/
+  graders.py        four graders and normalise()
+  test_graders.py   the baselines and one test per false failure you fixed
+```
+
+Node 2.4 (A regression harness) imports `graders.py` unchanged.
+
+## Common walls
+
+**Your pass rate is 0%.** The model wrapped its JSON in a code fence or added a
+sentence before it. That is a real finding about the prompt. Fix it with the
+structured output methods from node 1.3 rather than with a regex in the grader.
+
+**You loosened a grader and the score jumped.** Check for false passes on the
+items that flipped. A jump from normalising case is fine. A jump from treating
+0 and null as equal means you changed the task.
+
+**Every item fails on priority.** Priority is the least well defined label.
+Go back to `LABELLING.md`, check the rule is in the prompt too, and consider
+reporting priority separately from the other three fields.
+
+**The batch prompt returns ids that were not in the batch.** Count them as
+precision errors. Do not filter them out before grading.
+
+## Before you move on
+
+You have six numbers for your prompt and a count of how often the graders
+themselves were wrong. Node 2.3 covers the outputs code cannot grade. Node 2.4,
+which also depends only on this node, wires what you have into one command.

@@ -2,7 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { SignOutButton } from "@/components/auth-buttons";
+import { CertificateCard } from "@/components/profile/certificate-card";
 import { ActivityHeatmap } from "@/components/profile/activity-heatmap";
+import { ExamRecord } from "@/components/profile/exam-record";
 import { PassedOverTime } from "@/components/profile/passed-over-time";
 import { PhaseBreakdown } from "@/components/profile/phase-breakdown";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -10,7 +12,12 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { auth } from "@/lib/auth";
 import { buildActivity } from "@/lib/activity";
+import {
+  certificateStatus,
+  loadCertificateForUser,
+} from "@/lib/exams";
 import { buildGraph, summarisePhases } from "@/lib/progress";
+import { DEFAULT_ROADMAP_ID, ROADMAPS } from "@/lib/roadmaps";
 
 export const metadata = {
   title: "Progress",
@@ -32,10 +39,21 @@ export default async function ProfilePage() {
 
   const user = session.user;
 
-  const [graph, activity] = await Promise.all([
-    buildGraph(user.id, user.entryTrack ?? null),
+  const now = new Date();
+  const [graph, otherGraphs, activity, certificates] = await Promise.all([
+    buildGraph(user.id, user.entryTrack ?? null, now, DEFAULT_ROADMAP_ID),
+    // Everything below is the first roadmap in detail. The others get a
+    // one-line summary each and a link to their own map.
+    Promise.all(
+      ROADMAPS.filter((r) => r.id !== DEFAULT_ROADMAP_ID).map((r) =>
+        buildGraph(user.id, null, now, r.id),
+      ),
+    ),
     buildActivity(user.id),
+    Promise.all(ROADMAPS.map((r) => loadCertificateForUser(user.id, r.id))),
   ]);
+
+  const examsPassed = graph.exams.filter((e) => e.state === "passed").length;
 
   const phases = summarisePhases(graph);
   const passed = graph.nodes.filter((n) => n.state === "passed");
@@ -78,11 +96,14 @@ export default async function ProfilePage() {
         </div>
       </header>
 
-      <section className="grid grid-cols-2 gap-6 border-y py-6 sm:grid-cols-4">
-        <Stat value={`${earned.length}/40`} label="nodes passed" />
+      <section className="grid grid-cols-2 gap-6 border-y py-6 sm:grid-cols-5">
+        <Stat value={`${earned.length}/${graph.nodes.length}`} label="nodes passed" />
         <Stat value={`${itemsDone}/${itemsTotal}`} label="checkpoint items ticked" />
         <Stat value={activity.activeDays} label="days active" />
         <Stat value={inProgress.length} label="nodes in progress" />
+        {graph.exams.length > 0 ? (
+          <Stat value={`${examsPassed}/${graph.exams.length}`} label="exams passed" />
+        ) : null}
       </section>
 
       {passed.length > earned.length ? (
@@ -93,6 +114,75 @@ export default async function ProfilePage() {
           the figure above.
         </p>
       ) : null}
+
+      {otherGraphs.some((g) => g.nodes.length > 0) ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm font-medium tracking-widest uppercase">
+              Other roadmaps
+            </CardTitle>
+            <p className="text-muted-foreground text-sm">
+              This page is the {graph.roadmap.name} roadmap in detail. Each
+              other roadmap keeps its own progress.
+            </p>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2 text-sm">
+            {otherGraphs
+              .filter((g) => g.nodes.length > 0)
+              .map((g) => {
+                const written = g.nodes.filter((n) => n.status === "published");
+                const done = written.filter((n) => n.state === "passed").length;
+                return (
+                  <div
+                    key={g.roadmap.id}
+                    className="flex flex-wrap items-baseline justify-between gap-3 border-t pt-2 first:border-t-0 first:pt-0"
+                  >
+                    <Link
+                      href={g.roadmap.mapPath}
+                      className="font-medium hover:underline"
+                    >
+                      {g.roadmap.name}
+                    </Link>
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      {written.length === 0
+                        ? `Outline only: ${g.nodes.length} nodes planned`
+                        : `${done}/${written.length} nodes passed`}
+                    </span>
+                  </div>
+                );
+              })}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {graph.exams.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm font-medium tracking-widest uppercase">
+              Exams
+            </CardTitle>
+            <p className="text-muted-foreground text-sm">
+              One at the end of each phase, then the final. Passing one opens
+              the phase after it.
+            </p>
+          </CardHeader>
+          <CardContent>
+            <ExamRecord exams={graph.exams} />
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {[graph, ...otherGraphs].map((g, i) =>
+        g.exams.some((e) => e.kind === "final") ? (
+          <CertificateCard
+            key={g.roadmap.id}
+            roadmap={g.roadmap}
+            certificate={certificates[i]}
+            status={certificateStatus(g, user.id)}
+            defaultName={user.name ?? ""}
+          />
+        ) : null,
+      )}
 
       <Card>
         <CardHeader>

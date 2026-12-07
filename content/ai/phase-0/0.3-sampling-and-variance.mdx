@@ -1,0 +1,279 @@
+---
+id: "ai-0.3"
+phase: 0
+order_index: 3
+title: "Sampling and why answers vary"
+slug: sampling-and-variance
+prereqs: ["ai-0.1"]
+status: "published"
+goal: "Measure how much a model's output varies across repeated calls, and choose temperature and output limits from that measurement rather than from folklore."
+resources:
+  primary:
+    name: "Hugging Face - How to generate text: decoding methods for language generation"
+    url: "https://huggingface.co/blog/how-to-generate"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "Holtzman et al. - The Curious Case of Neural Text Degeneration (nucleus sampling)"
+    url: "https://arxiv.org/abs/1904.09751"
+    type: "article"
+    cost: "free"
+session:
+  brief: "Send the same request 20 times and count what comes back. Do it for a classification prompt on an easy ticket and on an ambiguous one, and for a short writing prompt, each at three temperatures: 180 calls in all. Tabulate distinct outputs and agreement rates, then set an output limit from the token counts you observed."
+  dataset: "/datasets/ai/tickets.jsonl"
+  difficulty: "medium"
+checklist:
+  - "My script confirms T-0002 is 87 characters and labelled billing, and T-0071 is 120 characters, contains the figure $294.88 and is labelled account in tickets-labels.jsonl"
+  - "By my own calculation the logits [2, 1, 0] give the top token a probability of 0.665 at temperature 1, 0.867 at temperature 0.5 and 0.506 at temperature 2"
+  - "My results file has exactly 180 rows - 120 classification and 60 writing - and each row holds the temperature, the raw output, the stop reason and the output token count"
+  - "For each of the six classification cells (2 tickets x 3 temperatures) I recorded the number of distinct answers out of 20 before and after normalising case, whitespace and punctuation, and the agreement rate"
+  - "On T-0002 at my lowest temperature the agreement rate is at least 19 out of 20, or I found the cause in my prompt or my parsing"
+  - "For T-0071 I recorded two separate numbers at each temperature: the agreement rate, and the fraction of the 20 answers equal to account"
+  - "For the writing prompt I recorded the number of distinct exact strings out of 20 at each temperature, the count at the highest temperature is at least the count at the lowest, and I noted whether the lowest gave 1"
+  - "I recorded the minimum, median and maximum output tokens across the 60 writing calls, chose an output limit from them, and 20 further calls with that limit produced 0 length-limit stop reasons"
+  - "My classification calls average fewer than 10 output tokens each"
+  - "I computed the standard error of my T-0071 middle-temperature agreement rate for n = 20 and wrote down the range of plus or minus two standard errors around it"
+questions:
+  - prompt: "Explain what temperature does to the model's choice of next token. Then explain two things you observed: why the lowest setting may still not give identical outputs, and why the writing prompt produced far more distinct outputs than the classification prompt at the same temperature."
+    answer_key: >-
+      At each step the model produces a score, called a logit, for every
+      token in its vocabulary. A softmax turns the scores into probabilities,
+      and one token is drawn at random according to them. Temperature divides
+      every logit before the softmax. Below 1 it widens the gaps, so the top
+      token takes more of the probability: for logits 2, 1, 0 it goes from
+      0.665 at temperature 1 to 0.867 at 0.5. Above 1 it narrows them: 0.506
+      at temperature 2. At 0 the draw is replaced by always taking the top
+      token. That is still not a guarantee of identical output. The logits
+      come from floating-point arithmetic on shared hardware, where batching
+      and machine differences change the last digits, and when two tokens
+      are nearly tied that is enough to flip the choice. Providers describe
+      temperature 0 as mostly deterministic for this reason. The writing
+      prompt varies more because of length. A one-word label is one or two
+      draws. A two-sentence reply is forty or so, and they compound: if each
+      draw matches the previous run 99 percent of the time, two forty-token
+      outputs are identical only 0.99^40 = 67 percent of the time. And once
+      one token differs, everything after it is conditioned on a different
+      text, so the outputs drift apart rather than back together.
+  - prompt: "On the ambiguous ticket you recorded an agreement rate and, separately, the fraction of answers matching the label. Why are those different measurements, and how much can 20 runs tell you about either?"
+    answer_key: >-
+      Agreement measures consistency: how often the model gives its own most
+      common answer. Accuracy measures correctness: how often it gives the
+      answer you wanted. They come apart easily. T-0071 mentions a charge and
+      a login problem, and the label is account because the customer says to
+      fix the login first. A model can answer billing 20 times out of 20,
+      which is perfect agreement and zero accuracy. Lowering the temperature
+      raises agreement and does nothing for accuracy; it makes the model
+      repeat whatever its top answer is, right or wrong. So low variance is
+      not evidence of a good prompt, and a correct answer on one run of a
+      high-variance prompt is not evidence either. As for 20 runs: a rate
+      measured on n calls has a standard error of sqrt(p(1 - p) / n). At p =
+      0.85 and n = 20 that is sqrt(0.1275 / 20) = 0.08, so plus or minus two
+      standard errors runs from about 0.69 to 1.0. Twenty runs can tell a
+      prompt that agrees nearly always from one that splits down the middle.
+      They cannot tell 0.85 from 0.95. To halve the error you need four
+      times the calls. Phase 2 builds on this: one call per test case is an
+      anecdote, and a comparison needs enough cases to see past the noise.
+  - prompt: "Quillhaven wants two features: automatic ticket triage into five categories, and a drafted reply for an agent to edit. Using what you measured, choose a temperature and an output limit for each and defend the choices."
+    answer_key: >-
+      Triage first. The output is one label from a fixed list, there is one
+      right answer, and the same ticket should get the same label on Monday
+      and on Tuesday. Variety has no value, so use the lowest temperature
+      the model accepts. The measurement to defend that with is the
+      agreement table: on the ambiguous ticket, agreement fell as temperature
+      rose, and every disagreement is a ticket routed differently for no
+      reason. The output limit should be small, a little above the longest
+      label in tokens. Classification calls averaged under ten output
+      tokens, so a limit around twenty costs nothing when the model behaves
+      and stops it from writing a paragraph when it does not. Reply drafting
+      is the opposite case. There are many acceptable replies, an agent will
+      edit the result, and some variety is harmless or even useful if the
+      agent asks for another draft. A middle temperature is defensible, but
+      the provider's default is too, and the honest position is that the
+      distinct-output counts show the setting matters less here than the
+      prompt. The output limit comes from the measured distribution: above
+      the maximum observed, with margin, and confirmed by zero length-limit
+      stops. The limit is a safety net, not a way to get short answers. If
+      replies are too long, say so in the prompt.
+reflection_prompt: "Before measuring, what temperature would you have used for classification, and where did that number come from? Did the table change it?"
+struggle_signals:
+  - "learner concludes from one or two runs per setting"
+  - "learner treats temperature 0 as a guarantee of identical output"
+  - "learner counts distinct outputs without normalising, or normalises without recording the raw count"
+  - "learner equates high agreement with a correct answer"
+  - "learner uses the output limit to control length instead of the prompt"
+---
+
+## Why this node exists
+
+A function that returns different results for the same arguments is unusual in
+ordinary software. In this field it is the normal case, and most of the
+received wisdom about it is repeated rather than measured: "use temperature 0
+for determinism", "0.7 is a good default", "set the limit to 1000".
+
+You cannot test, debug or compare anything built on a model until you know how
+much its output moves when nothing changed. That is a number, it depends on the
+prompt as much as on the settings, and it takes an afternoon to measure.
+
+## How a model chooses the next token
+
+A model writes one token at a time. At each step it gives every token in its
+vocabulary a score, called a **logit**. A function called softmax turns the
+scores into probabilities that sum to 1, and one token is **sampled**: drawn at
+random, with likely tokens drawn more often. That token is appended to the text
+and the process repeats.
+
+**Temperature** divides every logit by a number T before the softmax.
+
+| Logits | T | Probabilities |
+|---|---|---|
+| 2, 1, 0 | 1 | 0.665, 0.245, 0.090 |
+| 2, 1, 0 | 0.5 | 0.867, 0.117, 0.016 |
+| 2, 1, 0 | 2 | 0.506, 0.307, 0.186 |
+
+Low temperature exaggerates the lead of the top token. High temperature
+flattens the distribution. At 0, sampling is replaced by always taking the top
+token. Reproduce the table yourself before you start: three exponentials and a
+division per row.
+
+Two related settings trim the distribution before the draw. **Top-p**, or
+nucleus sampling, keeps the smallest set of tokens whose probabilities add up
+to p and discards the rest. **Top-k** keeps the k most likely tokens. Both stop
+the model from occasionally picking something absurd from the long tail.
+Change one setting at a time. This session changes temperature only.
+
+Because each token depends on all the tokens before it, one different draw
+early on changes everything that follows. Variation compounds with length.
+
+## The session
+
+Two tickets from [`tickets.jsonl`](/datasets/ai/tickets.jsonl):
+
+- `T-0002`, 87 characters. A plain request for a VAT receipt. Its category in
+  [`tickets-labels.jsonl`](/datasets/ai/tickets-labels.jsonl) is `billing`.
+- `T-0071`, 120 characters. The customer cannot log in to check a charge of
+  $294.88. It mentions billing, and its label is `account`.
+
+### 1. Write two prompts and freeze them
+
+A classification prompt:
+
+```
+Classify this support ticket as exactly one of:
+billing, bug, account, feature_request, shipping.
+Reply with the label only.
+
+<ticket text>
+```
+
+A writing prompt, used with T-0002 only:
+
+```
+Write a two-sentence reply to this customer.
+
+<ticket text>
+```
+
+Do not edit either prompt once the runs start. You are measuring the model, not
+improving the prompt. That is phase 1.
+
+### 2. Pick three temperatures
+
+Use 0, 0.7 and 1.0. If your API's range is different, use its minimum, a middle
+value and its default. Leave top-p and top-k alone.
+
+### 3. Run the grid
+
+Twenty calls per cell, same request each time.
+
+| Prompt | Ticket | Temperatures | Calls |
+|---|---|---|---|
+| Classification | T-0002 | 3 | 60 |
+| Classification | T-0071 | 3 | 60 |
+| Writing | T-0002 | 3 | 60 |
+
+That is 180 calls. On a small model it costs a few cents. Write one row per
+call to a file as you go: prompt name, ticket, temperature, raw output, stop
+reason, output tokens. If you only keep summaries you cannot recount later.
+
+### 4. Tabulate
+
+For each classification cell, count:
+
+- **Distinct raw outputs.** `billing`, `Billing` and `billing.` are three.
+- **Distinct normalised outputs**, after lowercasing and stripping whitespace
+  and punctuation. Those three are now one. The gap between the two counts is
+  formatting noise, which a parser absorbs. The normalised count is real
+  disagreement.
+- **Agreement rate**: the count of the most common normalised answer, divided
+  by 20.
+
+For T-0071, also record the fraction of answers equal to `account`. Keep it
+separate from agreement. Question 2 asks why.
+
+For each writing cell, count distinct exact strings out of 20.
+
+### 5. Set an output limit from data
+
+Take the output token counts of the 60 writing calls: minimum, median, maximum.
+Choose a limit comfortably above the maximum. Make 20 more writing calls with
+that limit and confirm none of them stopped for length.
+
+Then look at the classification calls. They should average under 10 output
+tokens. If they do not, the model is explaining itself, and the prompt needs to
+say more firmly that it should not.
+
+### 6. Put an error bar on one number
+
+Take your T-0071 agreement rate at the middle temperature, call it p, and
+compute its standard error, `sqrt(p * (1 - p) / 20)`. Write down p plus and
+minus two of those. That range is roughly what 20 runs entitle you to claim.
+
+## Reading your table
+
+Expect some version of the following, and treat each difference from it as
+something to explain rather than as an error.
+
+The easy ticket agrees with itself at every temperature. When one answer has
+nearly all the probability, flattening the distribution a little changes
+nothing. **Temperature only matters where the model is unsure.**
+
+The ambiguous ticket splits more as temperature rises. The model's uncertainty
+was there all along. A low temperature hides it and a high one shows it.
+
+The writing prompt gives many distinct strings, often 20 out of 20 at the
+higher settings and frequently more than 1 at the lowest.
+
+So there is no universally right temperature. A task with one right answer
+wants the lowest setting. A task with many acceptable answers tolerates more.
+And the setting never rescues a prompt that leaves the model unsure.
+
+## Common walls
+
+**The API rejects your temperature.** Some models, especially ones that reason
+before answering, fix their sampling settings or accept only a narrow range.
+Use a model that exposes temperature for this node, and note that the
+restriction exists.
+
+**Output is empty, or the output token count is in the hundreds for a
+one-word answer.** The model spends hidden reasoning tokens before it answers,
+and they count as output. Turn reasoning off or use a model without it for
+this phase, so the counts mean what you think they mean.
+
+**Every cell says 20 out of 20.** Check that you are making 20 calls and not
+reading a cached result, and that the temperature is reaching the API under
+the right field name.
+
+**Temperature 1.0 looks like 0.7.** On a confident prompt it will. Compare
+them on T-0071, not on T-0002.
+
+**Calls start failing partway through.** You have met a rate limit. Slow the
+loop down for now. Node 0.4 (Cost, latency and rate limits) deals with it
+properly.
+
+## Before you move on
+
+Keep the 180-row file. It is the first dataset you have collected about a
+model's behaviour, and node 0.5 (A client you can trust) reruns part of it.
+
+The habit to carry forward is this: a single model output is one draw. Any
+claim about what a prompt does needs a count behind it.

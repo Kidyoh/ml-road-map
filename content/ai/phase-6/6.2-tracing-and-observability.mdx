@@ -1,0 +1,291 @@
+---
+id: "ai-6.2"
+phase: 6
+order_index: 2
+title: "Tracing and observability"
+slug: tracing-and-observability
+prereqs: ["ai-6.1"]
+status: "published"
+goal: "Record every model call, tool call and retrieval as a trace you can search, so a bad answer in production can be reconstructed step by step."
+resources:
+  primary:
+    name: "OpenTelemetry - Traces"
+    url: "https://opentelemetry.io/docs/concepts/signals/traces/"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "OpenTelemetry - Semantic conventions for generative AI systems"
+    url: "https://opentelemetry.io/docs/specs/semconv/gen-ai/"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "Group Quillhaven's call log into traces and answer questions a flat log makes awkward. Then add spans to your own RAG pipeline and agent loop, using OpenTelemetry-style attribute names, and write the two commands you will use for the rest of the phase: show one trace as a tree, and search all traces by attribute. Finish by planting a fault you cannot see and finding it from the trace alone."
+  dataset: "/datasets/ai/call-log.jsonl"
+  difficulty: "medium"
+checklist:
+  - "Grouping the 600 rows of call-log.jsonl by trace_id gives 573 traces: 546 with one call and 27 with two"
+  - "In all 27 two-call traces the first call is a 429 with zero tokens and the second is a 200 whose retry_of names the first; the 429s add up to 2,302 ms"
+  - "Trace tr-0071 has 2 spans and 30,388 tokens (input plus output), costs $0.4780, and is the most expensive trace in the log"
+  - "The trace with the most tokens is a different one, tr-0349 with 30,435, and it costs $0.4566; my notes say which token count explains the difference"
+  - "17 traces end in status 408 and none of them contains a retry, and 19 traces took 30,000 ms or more in total"
+  - "One request to my RAG pipeline writes at least 4 spans sharing one trace id (root, retrieve, rerank, generate), and no child span starts before or ends after its parent"
+  - "For one agent task, the input and output tokens summed over my model-call spans equal the totals in my node 0.5 call log for the same task, to the token"
+  - "My retrieve span records the chunk ids and scores it returned, and one search command lists every trace where retrieval returned zero chunks, with the count written down"
+  - "A fault was planted by a seeded script in one of 20 requests; I wrote down the trace id, span name and fault type from the traces alone, then revealed the seed's choice, and all three matched"
+  - "I measured the time my tracing adds to a request with tracing on and off over 20 runs each, and it is under 5% of the median request time"
+questions:
+  - prompt: "The call log from node 0.5 already records every model call with its tokens and timing. What can a trace answer that the call log cannot? Use an agent request and a RAG request as your examples."
+    answer_key: >-
+      A call log is a list of model calls. A trace is a tree of everything one
+      user request caused, and the two differ in exactly the places where bugs
+      live. First, grouping: one agent request makes many model calls, and the
+      log shows them as unrelated rows. With a trace id on each, "what did this
+      request cost" and "how many steps did it take" become a sum over a group
+      rather than a guess from timestamps. Second, the steps that are not model
+      calls. A RAG answer is wrong either because retrieval returned the wrong
+      chunks or because the model misused the right ones, which is the split
+      from node 3.6. The call log holds only the final prompt, so the retrieval
+      scores, what the reranker dropped, and which chunks were cut to fit the
+      context are gone. A retrieve span that records chunk ids and scores keeps
+      them. The same applies to tool calls: the log shows that the model asked
+      for a tool, not what the tool returned, how long it took, or that it
+      raised an error which the loop turned into a string. Third, time. Parent
+      and child spans show where a ten-second request spent its ten seconds,
+      including the gaps between spans where no span was open, which is usually
+      your own code. Fourth, identity: the trace carries the user, feature and
+      prompt version, so a complaint can be tied to the exact request.
+  - prompt: "tr-0349 has more tokens than tr-0071 but costs less. Show the arithmetic, and say what it implies about which numbers a model-call span must record."
+    answer_key: >-
+      Both are qh-large calls, priced at $15 per million input tokens and $75
+      per million output tokens, with cached input at a tenth of the input
+      price. tr-0071's successful call has 29,343 input tokens, of which 3,000
+      were cached, and 1,045 output tokens. That is 26,343 fresh input tokens at
+      15, giving 395,145; 3,000 cached at 1.5, giving 4,500; and 1,045 output at
+      75, giving 78,375. The sum is 478,020 millionths of a dollar, or $0.4780.
+      tr-0349 has 29,759 input with 3,000 cached and 676 output: 26,759 at 15
+      is 401,385, plus 4,500, plus 676 at 75 which is 50,700, for $0.4566. It
+      has 47 more tokens in total and costs about two cents less, because it
+      has 369 fewer output tokens and an output token costs five times an input
+      token. The implication is that "total tokens" is not a cost measure and a
+      span that records only a total cannot be priced. A model-call span needs
+      input tokens, cached input tokens and output tokens as three separate
+      numbers, plus the model name, because the same counts on qh-medium cost a
+      fifth as much. Record the counts and the model, and compute cost from a
+      price table when reporting, so that a price change does not falsify old
+      traces.
+  - prompt: "Should a span store the full prompt and the full output? Give the case for, the case against, and the policy you would actually run."
+    answer_key: >-
+      The case for is that without the content a trace tells you a request was
+      slow or expensive but not why the answer was wrong. Reconstructing a bad
+      answer means reading the rendered prompt, the retrieved text and the
+      output, and node 6.5 needs the same content to score a sample of
+      production traffic and to turn failures into golden-set items. The case
+      against has three parts. Privacy: prompts contain whatever users typed
+      and whatever retrieval pulled in, such as names, addresses and order
+      histories, so the trace store becomes a second copy of the most sensitive
+      data, readable by anyone with dashboard access and often shipped to a
+      third-party vendor. Security: node 6.3 treats the trace store as a place
+      data can leak from. Cost: an agent trace with thirty-thousand-token
+      prompts is large, and storing every one of them forever is a bill of its
+      own. A workable policy separates the two kinds of data. Always record the
+      metadata for every request: model, prompt version, token counts, timings,
+      status, chunk ids, tool names. Record content by reference or under
+      stricter rules: redact obvious identifiers before writing, keep full
+      content for a short window such as two weeks, restrict who can read it,
+      and keep content beyond the window only for the sampled requests that
+      evaluation needs. Write the retention period down, and delete on time.
+  - prompt: "A user reports that the assistant gave a wrong refund limit. You have the trace id. Describe the order in which you read the spans and the decision you make at each one."
+    answer_key: >-
+      Start at the root span to confirm it is the right request: user, feature,
+      timestamp, prompt version, final status. Then read downward in the order
+      the data flowed, stopping at the first span whose output is wrong,
+      because every later span inherits that error. The retrieve span first:
+      which chunk ids came back and with what scores. If the chunk that states
+      the refund limit is not among them, this is a retrieval failure, and the
+      next question is whether it was missing from the candidates entirely or
+      present with a low score. The rerank or context-assembly span next: the
+      chunk may have been retrieved and then dropped by the reranker or cut
+      when the context was trimmed to fit. If the right chunk reached the
+      prompt, read the generate span: the rendered prompt, the model, the
+      finish reason and the output. A finish reason of length means the answer
+      was cut off. An answer that cites the right chunk but states a different
+      number is a generation failure. An answer that cites a different, older
+      document that also mentions a limit is a corpus problem: two sources
+      disagree. For an agent, do the same per step and check each tool span's
+      arguments and result. The outcome is one sentence naming the span and the
+      cause, and that sentence is what goes into the regression set in node
+      6.5. Without the intermediate spans, all of these look identical from
+      outside: a wrong number.
+reflection_prompt: "Before you revealed the planted fault, how sure were you, and which span attribute gave it away? Name one fault type your current spans could not have shown you, and the attribute you would need to add."
+struggle_signals:
+  - "learner logs only model calls and omits retrieval and tool spans"
+  - "learner records total tokens without separating input, cached and output"
+  - "learner cannot join a user complaint to a trace id"
+  - "learner stores full prompts indefinitely with no redaction or retention rule"
+  - "learner adopts a tracing vendor before deciding what a span must contain"
+---
+
+## Why this node exists
+
+Node 6.1 ended with an access log that says 200 for requests that failed. That
+is the general problem with model applications: the interesting failures are not
+errors. The request succeeds, the JSON parses, the status is 200, and the answer
+is wrong. Nothing alerts.
+
+To debug that you have to reconstruct what happened inside one request: what was
+retrieved, what the prompt finally said, which tool was called with what, how
+many steps the loop took. A **trace** is that reconstruction, recorded as it
+happens. Cost control (node 6.4), online quality (node 6.5) and the system view
+(node 6.6) all read from the traces you set up here.
+
+## Two words
+
+A **span** is one unit of work: a name, a start time, a duration, a status, and
+a bag of key-value attributes. A **trace** is all the spans caused by one
+request, linked into a tree by parent ids and sharing one trace id.
+
+```
+request  feature=handbook_qa user=u-03                     3,104 ms
+├─ retrieve      k=20 returned=20 top_score=0.71              41 ms
+├─ rerank        in=20 out=5                                 180 ms
+├─ generate      model=qh-medium in=4687 cached=1800 out=210 2,790 ms
+└─ output_check  citations_valid=true                          3 ms
+```
+
+That is the whole idea. OpenTelemetry is the common standard for the format and
+for shipping spans to a store. It also publishes attribute names for model
+calls, such as `gen_ai.request.model`, `gen_ai.usage.input_tokens` and
+`gen_ai.usage.output_tokens`. Those conventions are still marked as in
+development, so expect names to move, but using them means your spans can be
+read by other tools without translation.
+
+## The session
+
+### 1. Read the call log as traces
+
+[`call-log.jsonl`](/datasets/ai/call-log.jsonl) has a `trace_id` on every row.
+Group by it.
+
+Most traces hold one call. Some hold two: look at what the pairs have in common,
+using `status` and `retry_of`. Then compute per trace: span count, total tokens,
+cost (with [`prices.json`](/datasets/ai/prices.json)), total time, final status.
+
+Find the most expensive trace and the trace with the most tokens. They are not
+the same trace, and question 2 asks why.
+
+Notice what you cannot answer. Which chunks did `handbook_qa` retrieve? What did
+the agent's tools return? The log has one row per model call and nothing else,
+which is the gap the rest of the session fills.
+
+### 2. Write a span in thirty lines
+
+You do not need a vendor for this node. A span is a context manager that writes
+one JSON line when it exits.
+
+```python
+_current = contextvars.ContextVar("span", default=None)
+
+@contextlib.contextmanager
+def span(name, **attrs):
+    parent = _current.get()
+    s = {"trace_id": parent["trace_id"] if parent else uuid.uuid4().hex,
+         "span_id": uuid.uuid4().hex[:16],
+         "parent_id": parent["span_id"] if parent else None,
+         "name": name, "start": time.time(), "attrs": attrs, "status": "ok"}
+    token = _current.set(s)
+    try:
+        yield s
+    except BaseException as e:
+        s["status"] = type(e).__name__
+        raise
+    finally:
+        s["duration_ms"] = round((time.time() - s["start"]) * 1000)
+        _current.reset(token)
+        write_jsonl(s)
+```
+
+`contextvars` is what lets a nested call find its parent without passing ids
+through every function, and it works across `await`.
+
+### 3. Instrument the pipeline and the loop
+
+Wrap the RAG pipeline from node 3.5 (RAG end to end, with citations) and the
+agent loop from node 4.2 (An agent loop from scratch).
+
+| Span | Attributes worth recording |
+|---|---|
+| request (root) | user, feature, prompt version, outcome from node 6.1 |
+| retrieve | query, k, chunk ids and scores returned |
+| rerank / assemble | ids in, ids kept, tokens dropped to fit |
+| model call | model, input, cached input and output tokens, finish reason, retry count |
+| tool call | tool name, validated arguments, result size, error if any |
+| guard / approval | which check, pass or block, who approved |
+
+Put the model-call span inside your node 0.5 client, so that no call can be made
+without one. Check it: the tokens summed over spans for one agent task must
+equal the call log's totals exactly.
+
+### 4. Two commands
+
+`trace show <trace_id>` prints the tree above. `trace find` filters spans by
+name and attribute:
+
+```bash
+python trace.py find --name retrieve --where 'attrs.returned == 0'
+python trace.py find --name model_call --where 'attrs.output_tokens > 1000'
+```
+
+A plain scan over a JSONL file is enough at this size. The requirement is that a
+question about production can be answered with a query and not with a
+recollection.
+
+### 5. Find a fault you cannot see
+
+Write `chaos.py`. Given a seed, it picks one of 20 fixed requests and one fault
+from a menu, and applies it silently:
+
+- the retriever returns chunks from the wrong document
+- the reranker's order is reversed
+- one tool returns an error string in place of its result
+- the context is truncated to half its length
+- the previous prompt version is used
+
+Have someone else choose the seed, or take it from the clock and do not look.
+Run the 20 requests. Using only `trace show` and `trace find`, write down the
+trace id, the span and the fault. Then print what the seed chose.
+
+If you could not find it, the lesson is specific: one of your spans is missing
+an attribute. Add it and run a new seed.
+
+## What to record about content
+
+Metadata is cheap and safe: record it for every request. Content - prompts,
+retrieved text, outputs - is what makes a trace useful for debugging and what
+makes it dangerous to keep. It contains whatever your users typed.
+
+Decide three things now: what is redacted before writing, how long full content
+is kept, and who can read it. Question 3 works through a policy.
+
+## Common walls
+
+**Spans from one request have different trace ids.** The context was lost,
+usually across a thread pool or a background task. Pass the trace id explicitly
+across that boundary.
+
+**Token totals in spans and the call log disagree.** Retries. Either each
+attempt is a span, or the span records the attempt count; choose one and make
+the sums match.
+
+**Streaming spans have near-zero duration.** The span closed when the stream
+was opened, not when it finished. Close it in the same `finally` that closes the
+upstream connection in node 6.1, and record time to first token as an attribute.
+
+**The trace file is enormous.** You are storing full prompts for an agent that
+resends its history on every step. Store each message once and reference it by
+hash.
+
+## Before you move on
+
+With traces you can reconstruct any one request. Node 6.3 (Security: prompt
+injection and data leakage) uses that to attack your own application and see
+exactly which span an injected instruction reached.

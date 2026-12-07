@@ -12,6 +12,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { auth } from "@/lib/auth";
+import { ROADMAPS } from "@/lib/roadmaps";
 
 const PHASES = [
   { n: 0, name: "Tooling floor", count: 5 },
@@ -58,10 +59,13 @@ export default async function LandingPage() {
       </header>
 
       <p className="text-muted-foreground max-w-prose leading-relaxed">
-        Forty nodes across eight phases. Each one gives you a goal, two
+        Two roadmaps, built the same way: Machine Learning and AI Engineering,
+        forty nodes across eight phases each. Each node gives you a goal, two
         resources, a coding session, and a checklist you can genuinely fail.
         Nodes unlock when their prerequisites are passed &mdash; locked ones stay
-        visible, so you can always see the shape of the road ahead.
+        visible, so you can always see the shape of the road ahead. Every phase
+        ends in a timed exam that is graded for you, and the final exam and
+        capstone earn a certificate.
       </p>
 
       {session?.user ? (
@@ -98,6 +102,26 @@ export default async function LandingPage() {
         </Card>
       )}
 
+      <section className="grid gap-4 sm:grid-cols-2">
+        {ROADMAPS.map((roadmap) => (
+          <Link
+            key={roadmap.id}
+            href={roadmap.mapPath}
+            className="hover:border-foreground/40 flex flex-col gap-2 rounded-md border p-4 transition-colors"
+          >
+            <span className="flex items-center justify-between gap-2">
+              <span className="font-medium">{roadmap.name}</span>
+            </span>
+            <span className="text-muted-foreground text-sm leading-relaxed">
+              {roadmap.tagline}
+            </span>
+          </Link>
+        ))}
+      </section>
+
+      <h2 className="text-muted-foreground -mb-6 font-mono text-xs tracking-widest uppercase">
+        Machine Learning, phase by phase
+      </h2>
       <section className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
         {PHASES.map((phase) => (
           <div
@@ -116,7 +140,7 @@ export default async function LandingPage() {
       </section>
 
       <p className="text-muted-foreground border-t pt-6 text-xs">
-        All forty nodes are written. Nothing here has been through a pilot yet,
+        Both roadmaps are fully written. Nothing here has been through a pilot yet,
         so expect rough edges &mdash; and if a checklist item is wrong, that is
         a bug worth reporting.
       </p>

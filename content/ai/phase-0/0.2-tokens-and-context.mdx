@@ -1,0 +1,261 @@
+---
+id: "ai-0.2"
+phase: 0
+order_index: 2
+title: "Tokens and the context window"
+slug: tokens-and-context
+prereqs: ["ai-0.1"]
+status: "published"
+goal: "Predict the token count of a prompt before sending it, and say exactly what happens when input plus output would exceed the context window."
+resources:
+  primary:
+    name: "Andrej Karpathy - Let's build the GPT Tokenizer"
+    url: "https://www.youtube.com/watch?v=zduSFxRajkE"
+    type: "video"
+    cost: "free"
+  alt:
+    name: "Anthropic - Context windows"
+    url: "https://platform.claude.com/docs/en/build-with-claude/context-windows"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "Guess the token counts of five fixed texts - English prose, Spanish, JSON, your own code and one Japanese sentence - then measure them with your provider's tokeniser and see how wrong you were. Use what you learn to predict the input tokens of a 20-call run before making it, and finish by pushing one request past the context window on purpose."
+  dataset: "/datasets/ai/tickets.jsonl"
+  difficulty: "easy"
+checklist:
+  - "My script reports that tickets.jsonl is 300 lines and 54,422 characters, and that the 300 text fields total 30,228 characters"
+  - "Text A (the 280 English ticket texts joined with newlines) is 28,757 characters, text B (the 20 Spanish ones) is 1,769 and text C (the first 50 raw lines of the file) is 9,017"
+  - "I wrote down a token estimate for all five texts before measuring any of them, and next to each I recorded the measured count and my percentage error"
+  - "My measured count for text A is between 5,000 and 11,000 tokens, and I recorded its characters per token to one decimal place"
+  - "Text C, the JSON, has fewer characters per token than text A, the English prose, and I recorded both ratios"
+  - "The Japanese sentence is 22 characters and 66 UTF-8 bytes, and its measured characters per token is lower than text A's"
+  - "I measured the fixed overhead of a request by sending a one-character message, and recorded how many input tokens it was billed as"
+  - "I predicted the total input tokens of 20 calls (my instruction plus one of the first 20 tickets each, 1,944 characters of ticket text in all) before running them, and the measured total is within 5 percent of the prediction"
+  - "My deliberately oversized request was rejected with a 4xx status, and I recorded the status code, the error type string and the token count the error message reported"
+  - "I recorded my pinned model's context window and maximum output from its documentation, and what my provider does when the input fits but input plus the output limit does not"
+questions:
+  - prompt: "Your characters-per-token ratios differed between English prose, JSON, code and Japanese. Explain why, starting from how a tokeniser is built."
+    answer_key: >-
+      A tokeniser has a fixed vocabulary, typically tens of thousands to a
+      couple of hundred thousand entries, built before the model was trained.
+      The usual method starts from single bytes and repeatedly merges the
+      most frequent adjacent pair in a very large body of text into a new
+      entry. Whatever was common in that text ends up as one token: frequent
+      English words, with their leading space, are single tokens, so English
+      prose runs at roughly four characters per token. Anything rare has no
+      entry of its own and is spelled out from smaller pieces. An order id
+      like QH-63556 or a timestamp like 2026-11-22T04:36:00Z is several
+      tokens, because that exact string was never frequent enough to merge.
+      JSON pays twice: for quotes, colons and braces, and for ids and numbers
+      as values. That is why text C has fewer characters per token than text
+      A. Code sits in between, with common keywords cheap and identifiers
+      and indentation expensive. Japanese is the extreme: each character is
+      three bytes in UTF-8 and was less common in the training text, so a
+      character often costs one token or more. The practical rule is that
+      characters divided by four is an estimate for English prose only. For
+      anything else, measure a sample with the real tokeniser and use that
+      ratio.
+  - prompt: "A request can fail to fit in three different ways. Describe each one, what the API does, and how your code would notice."
+    answer_key: >-
+      The context window is a single budget, counted in tokens, that the
+      input and the output share. First case: the input alone is larger than
+      the window. The provider rejects the request before running the model,
+      with a 4xx status and an error naming the limit. Nothing is generated
+      and nothing is billed. You notice because the call raises. Second
+      case: the input fits, but the input plus the output limit you asked
+      for does not. Providers differ here. Some reject the request as in the
+      first case, others accept it and quietly shrink the room left for
+      output. You have to find out which, by testing as you did in the
+      session, because the second behaviour leads straight to the third
+      case. Third case: everything fits, but the model reaches the output
+      limit, or the end of the window, before it has finished. The call
+      returns 200 with partial text, and the only signal is the stop reason
+      from node 0.1 changing to its length-limit value. That is the
+      dangerous one, because nothing raises. There is also a fourth behaviour
+      outside the raw API: chat products and some frameworks silently drop
+      the oldest messages to make room, so the request succeeds and the model
+      has forgotten the start of the conversation. Know whether anything
+      between you and the API does that.
+  - prompt: "A support conversation has a 400-token system prompt. Each turn the user sends about 100 tokens and the model replies with about 300. Work out the input tokens billed for turn 10 alone and for the whole ten-turn conversation, and say what the result means for design."
+    answer_key: >-
+      Every call resends the full history, as node 0.1 showed. The input of
+      turn k is the system prompt, k user messages and the k minus 1 replies
+      so far: 400 + 100k + 300(k - 1). Turn 1 is 500 tokens. Turn 10 is 400
+      + 1,000 + 2,700 = 4,100 tokens, more than eight times the first turn,
+      although the user typed the same amount. The whole conversation is the
+      sum over ten turns: 10 times 400 is 4,000, plus 100 times (1 + 2 + ...
+      + 10) which is 5,500, plus 300 times (0 + 1 + ... + 9) which is
+      13,500. Total 23,000 input tokens, against only 1,000 tokens of new
+      user text and 3,000 tokens of output. The growth is quadratic: double
+      the number of turns and the total input roughly quadruples. Three
+      design consequences. The replies you generate are the largest
+      recurring cost, because each one is re-read on every later turn, so
+      shorter answers are cheaper twice. Long conversations need a policy -
+      truncate, summarise or start fresh - before they hit the window, which
+      node 4.3 (Context management and memory) builds. And a large fixed
+      prefix resent on every call is exactly what prompt caching discounts,
+      which node 5.5 (Caching and batch) measures.
+reflection_prompt: "Which of your five estimates was furthest off, and what did you believe about tokens that made you guess that way?"
+struggle_signals:
+  - "learner measures first and writes the estimate afterwards"
+  - "learner uses characters divided by four for JSON or non-English text"
+  - "learner counts tokens with a different provider's tokeniser than the model they call"
+  - "learner forgets that the output limit shares the window with the input"
+  - "learner sends the oversized request to an expensive model without working out the worst-case cost"
+---
+
+## Why this node exists
+
+Node 0.1 (Your first model call, read properly) ended with two numbers in a
+usage block. Everything you pay for and every limit you will hit is counted in
+that unit, and it is not characters and not words.
+
+If you cannot predict the token count of a request before sending it, you
+cannot budget a feature, size a batch job or know whether a document will fit.
+The skill is small: a ratio or two, held with the right amount of suspicion.
+You get it by guessing, measuring and being wrong a few times.
+
+## What a token is
+
+A model does not read characters. Text is first cut into **tokens** from a
+fixed vocabulary, and each token becomes a number. The model reads a sequence
+of those numbers and produces the next one.
+
+The vocabulary is built once, from a huge amount of text, by merging whatever
+character sequences occur most often. Common words become single tokens. Rare
+strings are assembled from fragments.
+
+For English prose the usual rule of thumb is about four characters per token,
+or about three quarters of a word. That rule is wrong for anything that is not
+English prose, and by how much is what this session measures.
+
+**Every provider has its own tokeniser, and they change between model
+generations.** The same text has different counts on different models. So this
+node cannot tell you the right numbers. It asks for your measured numbers, set
+against your own estimates.
+
+## The session
+
+### 1. Build the five texts
+
+From [`tickets.jsonl`](/datasets/ai/tickets.jsonl), with the `language` field
+of [`tickets-labels.jsonl`](/datasets/ai/tickets-labels.jsonl) to split
+English from Spanish:
+
+| Text | What it is | Characters |
+|---|---|---|
+| A | The 280 English `text` fields, joined with `"\n"` | 28,757 |
+| B | The 20 Spanish `text` fields, joined with `"\n"` | 1,769 |
+| C | The first 50 raw lines of the file, joined with `"\n"` | 9,017 |
+| D | The Python script you wrote for node 0.1 | yours |
+| E | `ノートがタブレットから電話に同期されません。` | 22 |
+
+Check your character counts against the table before going further. Text E
+says "notes do not sync from the tablet to the phone". It is 22 characters and
+66 bytes in UTF-8.
+
+### 2. Guess first
+
+Write down a token estimate for each of the five. Commit to numbers. The
+estimate has to exist before the measurement, or you learn nothing from the
+difference.
+
+### 3. Measure
+
+There are three ways to count tokens. Use the first one your provider offers.
+
+1. **A token-counting endpoint.** Send the text, get a count, pay nothing.
+2. **A local tokeniser library** published by the provider. Fast and offline,
+   but only correct if it matches the exact model you call.
+3. **Send it and read the usage.** Make a real call with the output limit set
+   to 1 and read the input token count. This works everywhere and costs a
+   fraction of a cent.
+
+Record the count and the characters per token for each text, next to your
+estimate. Then put the five ratios in order and explain the order to yourself.
+Question 1 asks for the explanation.
+
+### 4. Measure the overhead
+
+Send a request whose only content is a single character and read the input
+token count. It is usually more than 1. A chat request is wrapped in formatting
+that marks roles and message boundaries, and that wrapping is billed. So is
+your system prompt, on every call.
+
+### 5. Predict a run, then make it
+
+Take the first 20 tickets. Their texts total 1,944 characters. You are going to
+send 20 separate calls, each with the same one-line instruction and one ticket.
+
+Before running anything, predict the total input tokens across all 20 calls
+from what you now know: the overhead, the instruction, and your measured ratio
+for ticket text. Write the prediction down, run the 20 calls with a small
+output limit, and sum the usage.
+
+If you are within 5 percent you can budget. If you are not, find the term you
+left out. It is usually the instruction, counted once instead of twenty times.
+
+### 6. Go past the window on purpose
+
+Look up two numbers for your pinned model: the **context window** and the
+**maximum output**. Then build a prompt that is too big, by repeating the
+contents of `tickets.jsonl` until your estimate is about 10 percent over the
+window.
+
+Before sending it, work out what it would cost if your estimate were wrong and
+the request were accepted: the window size times the input price. Use your
+cheapest model and set the output limit to 1.
+
+Send it. Record the status code, the error type and what the message says about
+the size. A rejected request is not billed.
+
+Then try the subtler case. Send a prompt that fits, with an output limit large
+enough that input plus limit exceeds the window. Record whether your provider
+rejects it or accepts it. Question 2 is about why you need to know.
+
+## The window is one budget
+
+The context window is the largest number of tokens the model can handle in one
+call, **input and output together**. Maximum output is a second, smaller cap on
+the generated part alone.
+
+So the room for your prompt is not the window. It is the window minus whatever
+you reserve for the answer:
+
+```
+largest input = context window - output limit
+```
+
+With an invented window of 100,000 tokens and 4,000 reserved for output, a
+system prompt of 1,500 tokens and a history of 80,000 leave 14,500 for the next
+message. A document that is 16,000 tokens does not fit, even though "the model
+has a 100k window" and the document is "only 16k".
+
+Two more things are true of large windows. You pay for every token in them on
+every call. And a model given a very long input does not attend to all of it
+equally well, so "it fits" and "it will be used" are different claims. Later
+phases test the second one.
+
+## Common walls
+
+**Your local tokeniser disagrees with the usage block.** Either the library is
+for a different model, or you counted the bare text and the API counted the
+text plus message formatting. Step 4 measures that gap.
+
+**You have no token-counting endpoint.** Use method 3. It always works.
+
+**The oversized request fails with a different error.** Very large bodies can
+hit a request-size limit in bytes before the token check. That is a 413 or a
+different message. Record it: it is a fourth limit, and a real one.
+
+**The oversized request is accepted.** Your estimate was low, or the window is
+larger than you thought. This is why step 6 has you price the worst case first.
+
+## Before you move on
+
+You should have a small table of five ratios that belongs to your model, and a
+prediction that landed within 5 percent.
+
+Node 0.4 (Cost, latency and rate limits) multiplies these counts by a price.
+Node 0.3 (Sampling and why answers vary) turns to the other side of the call:
+the output, and why it is not the same twice.

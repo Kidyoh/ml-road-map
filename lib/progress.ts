@@ -11,11 +11,12 @@ import "server-only";
  * own activity on a node (opened / completed). Whether a node is hidden, fogged
  * or open is a function of the whole graph and is computed here every time.
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import {
   checklistState,
+  examAttempts,
   nodeChecklist,
   nodePrereqs,
   nodeProgress,
@@ -23,7 +24,24 @@ import {
   nodes,
   questionAttempts,
 } from "@/db/schema";
+import { loadAllExamsCached } from "@/lib/exam-content";
+import {
+  deriveExamSummaries,
+  unmetExamGates,
+  type AttemptFacts,
+  type ExamSummary,
+} from "@/lib/exam-rules";
+import { examsOf } from "@/lib/exam-content";
 import { isGuestUser } from "@/lib/guest";
+import {
+  DEFAULT_ROADMAP_ID,
+  getRoadmap,
+  roadmapOfId,
+  type Roadmap,
+  type RoadmapId,
+} from "@/lib/roadmaps";
+
+export type { ExamState, ExamSummary } from "@/lib/exam-rules";
 
 export type NodeState =
   | "hidden"
@@ -61,13 +79,23 @@ export type NodeSummary = {
   completedAt: Date | null;
   /** True when the entry track granted this rather than the learner earning it. */
   assumedPassed: boolean;
+  /**
+   * Exams that are keeping this node locked, in order. Empty for a node that
+   * is open, or one that is locked only by its prerequisites.
+   */
+  examGates: string[];
 };
 
 export type Graph = {
+  /** The roadmap this graph is of. A graph never spans two. */
+  roadmap: Roadmap;
   nodes: NodeSummary[];
   byId: Map<string, NodeSummary>;
   /** Node to resume: most recently opened and not yet passed. */
   resumeNodeId: string | null;
+  /** Phase exams in order, then the final. Empty if content/exams is empty. */
+  exams: ExamSummary[];
+  examById: Map<string, ExamSummary>;
 };
 
 /**
@@ -161,17 +189,32 @@ function distanceFromFrontier(
 /**
  * The whole graph for one learner, or for nobody.
  *
- * Six queries regardless of graph size - no per-node round trips. Called on
+ * Eight queries regardless of graph size - no per-node round trips. Called on
  * every map render and every node render, which is exactly the point: it is
  * cheap enough that there is never a reason to cache the answer and let it rot.
+ *
+ * Exams are part of the graph, not a layer on top of it. A node in phase N+1
+ * needs the phase N exam passed just as it needs its prerequisites passed, and
+ * both are worked out here, from rows, on every call.
  */
 export async function buildGraph(
   userId: string | null,
   entryTrack: EntryTrack | null = null,
+  now: Date = new Date(),
+  roadmapId: RoadmapId = DEFAULT_ROADMAP_ID,
 ): Promise<Graph> {
+  const roadmap = getRoadmap(roadmapId);
+
+  // Entry tracks belong to the first roadmap: "practitioner" is a claim about
+  // classical ML, and says nothing about anything on another roadmap.
+  if (roadmapId !== DEFAULT_ROADMAP_ID) entryTrack = null;
+
+  // Prerequisites, checklist items and questions are loaded for every roadmap
+  // and matched to this roadmap's nodes by id below. Filtering them in SQL
+  // would save little and cost three joins.
   const [allNodes, allPrereqs, checklistCounts, questionCounts] =
     await Promise.all([
-      db.select().from(nodes),
+      db.select().from(nodes).where(eq(nodes.roadmap, roadmapId)),
       db.select().from(nodePrereqs),
       db.select({ id: nodeChecklist.id, nodeId: nodeChecklist.nodeId }).from(nodeChecklist),
       db.select({ id: nodeQuestions.id, nodeId: nodeQuestions.nodeId }).from(nodeQuestions),
@@ -205,8 +248,10 @@ export async function buildGraph(
     { openedAt: Date | null; completedAt: Date | null }
   >();
 
+  let examAttemptRows: AttemptFacts[] = [];
+
   if (userId) {
-    const [checks, attempts, progress] = await Promise.all([
+    const [checks, attempts, progress, examRows] = await Promise.all([
       db
         .select({ itemId: checklistState.checklistItemId })
         .from(checklistState)
@@ -225,7 +270,24 @@ export async function buildGraph(
         })
         .from(nodeProgress)
         .where(eq(nodeProgress.userId, userId)),
+      // Not the paper itself - it carries every answer key and the graph only
+      // needs to know how long it was.
+      db
+        .select({
+          id: examAttempts.id,
+          examId: examAttempts.examId,
+          startedAt: examAttempts.startedAt,
+          deadlineAt: examAttempts.deadlineAt,
+          submittedAt: examAttempts.submittedAt,
+          correct: examAttempts.correct,
+          passed: examAttempts.passed,
+          total: sql<number>`jsonb_array_length(${examAttempts.paper})`,
+        })
+        .from(examAttempts)
+        .where(eq(examAttempts.userId, userId)),
     ]);
+
+    examAttemptRows = examRows;
 
     for (const c of checks) checkedItems.add(c.itemId);
     // Only a rated attempt counts. Revealing the answer and walking away does
@@ -272,21 +334,49 @@ export async function buildGraph(
 
   const passed = new Set([...earned, ...assumed]);
 
-  // --- derive every state -------------------------------------------------
+  // --- exams ----------------------------------------------------------------
   // The shared guest account (the 904 Advisory link) sees every node open.
   const unlockAll = isGuestUser(userId);
+
+  // An entry track waives the exams for the phases it starts beyond.
+  const startNode = entryTrack
+    ? allNodes.find((n) => n.id === ENTRY_TRACK_START_NODE[entryTrack])
+    : undefined;
+
+  const loadedExams = examsOf(await loadAllExamsCached(), roadmapId);
+  const exams = deriveExamSummaries({
+    exams: loadedExams,
+    nodes: allNodes,
+    passedNodes: passed,
+    attempts: examAttemptRows,
+    startPhase: startNode?.phase ?? 0,
+    unlockAll,
+    now,
+  });
+  const examById = new Map(exams.map((e) => [e.id, e]));
+
+  // --- derive every state -------------------------------------------------
   const memo = new Map<string, number>();
   const summaries: NodeSummary[] = allNodes.map((node) => {
     const tally = tallies.get(node.id)!;
     const progress = progressByNode.get(node.id);
     const distance = distanceFromFrontier(node.id, prereqsOf, passed, memo);
 
+    // A node the learner has already opened stays open. Exams arrived after
+    // the first learners did, and locking someone out of a node they are
+    // halfway through would be a punishment for having started early. Nothing
+    // new opens for them until the exam is passed, which is the point of it.
+    const examGates =
+      unlockAll || passed.has(node.id) || progress?.openedAt
+        ? []
+        : unmetExamGates(node.phase, loadedExams, examById).map((e) => e.id);
+
     let state: NodeState;
     if (passed.has(node.id)) {
       state = "passed";
-    } else if (distance === 0 || unlockAll) {
+    } else if (unlockAll || (distance === 0 && examGates.length === 0)) {
       state = progress?.openedAt ? "in_progress" : "open";
-    } else if (distance === 1) {
+    } else if (distance <= 1) {
       state = "fogged";
     } else {
       state = "hidden";
@@ -309,6 +399,7 @@ export async function buildGraph(
       openedAt: progress?.openedAt ?? null,
       completedAt: progress?.completedAt ?? null,
       assumedPassed: assumed.has(node.id) && !earned.has(node.id),
+      examGates,
     };
   });
 
@@ -321,9 +412,12 @@ export async function buildGraph(
     .sort((a, b) => b.openedAt!.getTime() - a.openedAt!.getTime())[0];
 
   return {
+    roadmap,
     nodes: summaries,
     byId: new Map(summaries.map((n) => [n.id, n])),
     resumeNodeId: resumeCandidate?.id ?? null,
+    exams,
+    examById,
   };
 }
 
@@ -348,12 +442,17 @@ export async function assertNodeUnlocked(
   entryTrack: EntryTrack | null,
   nodeId: string,
 ): Promise<void> {
-  const graph = await buildGraph(userId, entryTrack);
+  const graph = await buildGraph(
+    userId,
+    entryTrack,
+    new Date(),
+    roadmapOfId(nodeId).id,
+  );
   const state = graph.byId.get(nodeId)?.state;
 
   if (isLockedState(state)) {
     throw new Error(
-      `Node ${nodeId} is locked - its prerequisites are not passed yet.`,
+      `Node ${nodeId} is locked - its prerequisites or a phase exam are not passed yet.`,
     );
   }
 }
@@ -368,16 +467,6 @@ export type PhaseSummary = {
   reachable: number;
 };
 
-export const PHASE_NAMES: Record<number, string> = {
-  0: "Tooling floor",
-  1: "Math on demand",
-  2: "Supervised learning",
-  3: "Unsupervised and feature work",
-  4: "Deep learning",
-  5: "Applied LLM",
-  6: "Ship it",
-  7: "Capstone",
-};
 
 export function summarisePhases(graph: Graph): PhaseSummary[] {
   const byPhase = new Map<number, NodeSummary[]>();
@@ -391,7 +480,7 @@ export function summarisePhases(graph: Graph): PhaseSummary[] {
     .sort(([a], [b]) => a - b)
     .map(([phase, list]) => ({
       phase,
-      name: PHASE_NAMES[phase] ?? `Phase ${phase}`,
+      name: graph.roadmap.phaseNames[phase] ?? `Phase ${phase}`,
       total: list.length,
       passed: list.filter((n) => n.state === "passed").length,
       published: list.filter((n) => n.status === "published").length,

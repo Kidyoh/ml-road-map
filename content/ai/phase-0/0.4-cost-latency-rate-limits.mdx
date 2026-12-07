@@ -1,0 +1,276 @@
+---
+id: "ai-0.4"
+phase: 0
+order_index: 4
+title: "Cost, latency and rate limits"
+slug: cost-latency-rate-limits
+prereqs: ["ai-0.2"]
+status: "published"
+goal: "Compute what a call cost from its usage numbers, measure time to first token and total latency, and get through a rate limit without losing work."
+resources:
+  primary:
+    name: "OpenAI - Rate limits guide"
+    url: "https://developers.openai.com/api/docs/guides/rate-limits"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "AWS Architecture Blog - Exponential Backoff and Jitter"
+    url: "https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/"
+    type: "article"
+    cost: "free"
+session:
+  brief: "First, audit a log of 600 calls made by Quillhaven's four AI features: price every call from its usage numbers, find where the money went, and compute latency percentiles. The answers are exact and the checklist states them. Then do the same to 50 calls of your own, drive your provider into a 429, and recover without dropping a single request."
+  dataset: "/datasets/ai/call-log.jsonl"
+  difficulty: "medium"
+checklist:
+  - "My script reports 600 calls in call-log.jsonl: 556 with status 200, 27 with status 429 and 17 with status 408"
+  - "Priced by hand from prices.json, call c-0001 costs $0.021528: 6,551 fresh input tokens, 1,800 cached input tokens and 89 output tokens on qh-medium"
+  - "The whole log costs $18.9382, it would have cost $21.4854 with no cached tokens, and caching therefore saved $2.5472"
+  - "account_agent made 55 of the 600 calls and cost $14.6637, while ticket_triage made 244 calls and cost $0.0347"
+  - "The 27 rate-limited calls cost $0.0000 and the 17 timed-out calls cost $0.6037"
+  - "Over the 556 successful calls, total latency has p50 2,550.5 ms and p95 15,077.8 ms, and time to first token has p50 447 ms and p95 1,190 ms (linear interpolation, numpy default); the mean total latency is 3,607.5 ms"
+  - "From total_ms, ttft_ms and output_tokens of the successful calls I derived a generation speed of exactly 5 ms per output token for qh-small, 12 for qh-medium and 22 for qh-large"
+  - "For my own 50 calls I computed the batch cost to four decimal places two ways - summing per-call costs, and pricing the summed token counts - and the two agree"
+  - "For my own 50 calls I recorded p50 and p95 of both time to first token and total latency, and time to first token is smaller than total latency in all 50"
+  - "I got at least one 429 (from my provider, or injected by my own stub if I could not trigger one), and afterwards my output had exactly 50 results for 50 ticket ids with 0 dropped and 0 duplicated"
+questions:
+  - prompt: "Using the Quillhaven log, say where the money went and what you would look at first to reduce the bill. Include one thing that looks expensive and is not."
+    answer_key: >-
+      The log cost $18.9382 for 600 calls, about three cents a call on
+      average, and the average is useless. One feature, account_agent, made
+      55 calls, 9 percent of the traffic, and cost $14.6637, 77 percent of
+      the bill. It runs on qh-large, at $15 per million input tokens, with
+      inputs of up to 30,000 tokens. Ticket triage made 244 calls, 41
+      percent of the traffic, and cost $0.0347, under a fifth of one
+      percent. So the first place to look is the agent: whether every one of
+      its calls needs the large model, and why its inputs are so long. Halving
+      triage volume would save two cents. The thing that looks expensive and
+      is not is output. Output tokens cost five times as much as input
+      tokens on every model in prices.json, and it is tempting to shorten
+      answers first. But output came to only $3.88 of the total, because
+      there were 2.39 million input tokens against 0.12 million output
+      tokens. This workload is input-dominated, and most are. That is also
+      why caching mattered: 511,400 cached input tokens billed at a tenth of
+      the price saved $2.5472. The general method is the one you just used:
+      price every call, group by feature, sort, and start at the top. Node
+      6.4 (Cost control) returns to it.
+  - prompt: "Why report p50 and p95 instead of the mean, and why measure time to first token separately from total latency? What controls each of the two?"
+    answer_key: >-
+      Latency for model calls is heavily skewed. In the log the median call
+      took 2,550 ms, the mean was 3,607 ms and the 95th percentile was
+      15,078 ms. The mean describes almost no real call: it sits well above
+      what a typical user experienced and far below what the unlucky one in
+      twenty did. The median says what is normal and the p95 says how bad
+      the slow tail is, and the tail is what people complain about. Time to
+      first token and total latency are separate because different things
+      drive them. Time to first token is queueing plus the model reading the
+      input. It grows with input length and with load on the provider, and
+      was 447 ms at the median. After that, tokens arrive at a roughly
+      steady rate, so the rest of the time is output length multiplied by
+      time per token: 5, 12 and 22 ms per token for the three models in the
+      log. A 1,000-token answer from qh-large takes 22 seconds whatever you
+      do to the prompt. So to cut total latency, generate fewer tokens or
+      use a faster model. To make a feature feel faster without changing the
+      total, stream the output, so the user starts reading after the time to
+      first token instead of staring at a spinner for the whole duration.
+  - prompt: "Your batch of 50 hit a 429 partway through. Describe a retry policy that gets all 50 results, and explain what goes wrong with the two obvious simpler policies: retry immediately, and skip the failed call."
+    answer_key: >-
+      A 429 means you exceeded a limit measured over a time window, normally
+      requests per minute or tokens per minute, across everything using your
+      key. Nothing was generated and nothing was billed. The request is fine
+      and will succeed later. A sound policy: on a 429, wait and try again,
+      up to a maximum number of attempts. If the response carries a
+      retry-after header, wait at least that long. Otherwise use exponential
+      backoff with jitter: a random wait between zero and base times two to
+      the power of the attempt number, capped at some maximum. Retry 429 and
+      5xx responses and network errors. Do not retry other 4xx errors,
+      because a malformed request will be just as malformed the next time.
+      Retrying immediately fails because the window has not moved: the retry
+      is rejected too, and it counts against the limit, so a tight loop
+      keeps you limited for longer. With several workers and no jitter, they
+      all wake at the same instant and collide again. Skipping the failed
+      call is worse, because it is silent. The run finishes, the output has
+      47 rows instead of 50, and whatever you compute next is computed on
+      the tickets that happened not to be rate-limited. The defence is to
+      track work by id: 50 ids in, and a check at the end that exactly those
+      50 came out, each once.
+reflection_prompt: "Before pricing the log, which of the four features would you have guessed was the most expensive? What does the real answer change about how you would estimate the cost of a feature before building it?"
+struggle_signals:
+  - "learner prices cached input tokens at the full rate, or forgets to subtract them from the input count"
+  - "learner includes failed calls in latency percentiles, or drops the timed-out calls from the cost"
+  - "learner reports mean latency only"
+  - "learner measures total time without streaming and calls it time to first token"
+  - "learner retries in a tight loop, or finishes the batch with fewer results than inputs"
+---
+
+## Why this node exists
+
+A model call has three properties an ordinary function call does not. It costs
+money each time, in proportion to how much text is involved. It takes seconds,
+with a long tail. And the provider will refuse it if you send too many.
+
+Whether a feature can exist is usually decided by those three numbers and not
+by whether the model can do the task. They can all be computed from fields you
+have already seen in node 0.1 (Your first model call, read properly), and most
+teams first compute them after the invoice arrives.
+
+This session has two halves. The first is an audit of somebody else's traffic,
+where every answer is exact. The second repeats it on your own calls.
+
+## The arithmetic
+
+Prices are quoted per million tokens, with separate rates for input and output.
+Output is the more expensive side. The session uses invented models and prices
+from [`prices.json`](/datasets/ai/prices.json):
+
+| Model | Input, $ per 1M | Output, $ per 1M |
+|---|---|---|
+| qh-small | 0.25 | 1.25 |
+| qh-medium | 3 | 15 |
+| qh-large | 15 | 75 |
+
+Many providers bill input tokens they have recently seen at a discount. The log
+records those as `cached_input_tokens`, which is a subset of `input_tokens`,
+and `prices.json` bills them at 0.1 times the input rate. You do not need to
+know how caching works yet. Node 5.5 (Caching and batch) covers it. You only
+need to price it correctly:
+
+```
+fresh  = input_tokens - cached_input_tokens
+cost   = (fresh  * input_price
+        + cached * input_price * 0.1
+        + output_tokens * output_price) / 1_000_000
+```
+
+For your own calls in part two, look up your provider's real prices yourself.
+
+## Part one: audit the log
+
+[`call-log.jsonl`](/datasets/ai/call-log.jsonl) is 600 calls made on one
+morning by four Quillhaven features. Each row has a feature, a model, three
+token counts, two timings in milliseconds, a status and a few ids.
+
+### 1. Count what happened
+
+Group by `status`. 200 is success. 429 is a rate limit. 408 marks a call the
+client gave up on after 30 seconds.
+
+### 2. Price one call by hand
+
+Take `c-0001` and do the arithmetic on paper before writing a function. It is a
+qh-medium call with 8,351 input tokens, of which 1,800 were cached, and 89
+output tokens. If you do not get $0.021528, fix your formula now.
+
+### 3. Price all of them
+
+Sum the cost of all 600. Then recompute with every cached token billed at the
+full rate, to see what caching saved.
+
+### 4. Find where the money went
+
+Group cost and call count by `feature`. Look at the share of calls beside the
+share of cost for each one. Question 1 asks what you would do about it.
+
+### 5. Price the failures
+
+Sum the cost of the 429 rows and of the 408 rows separately. One of them is
+zero. The other is money spent on answers nobody received: a timed-out call
+bills its whole input, and every output token generated before the client hung
+up.
+
+### 6. Measure latency
+
+Use the 556 successful calls only. Compute the 50th and 95th percentiles of
+`total_ms` and of `ttft_ms`, and the mean of `total_ms`.
+
+The **p95** is the value that 95 percent of calls are at or below. Use linear
+interpolation between the two nearest values, which is what `numpy.percentile`
+does by default.
+
+`ttft_ms` is **time to first token**: how long until the first piece of output
+arrived. `total_ms` is how long until the last.
+
+### 7. Find the speed of each model
+
+For each successful call compute `(total_ms - ttft_ms) / output_tokens`, and
+group by model. In this fixture the answer is a clean constant per model. Real
+providers are noisier, but the structure holds:
+
+```
+total latency  =  time to first token  +  output tokens * time per token
+```
+
+## Part two: your own 50 calls
+
+### 8. Instrument them
+
+Take the first 50 tickets of `tickets.jsonl` and the classification prompt from
+node 0.3 (Sampling and why answers vary), or any short prompt. For each call
+record input tokens, output tokens, time to first token and total time.
+
+Time to first token needs **streaming**: a mode where the provider sends the
+output in pieces as it is generated, instead of one response at the end. Turn
+it on, start a clock when you send the request, and note the time when the
+first piece of text arrives and when the stream ends. Without streaming there
+is only one timestamp, and it is the total.
+
+### 9. Price and summarise
+
+Compute the cost of the batch to four decimal places, and p50 and p95 of both
+timings. Fifty calls is a thin basis for a p95, since it rests on the two or
+three slowest. Report it anyway and know that it is rough.
+
+### 10. Hit the limit, and get through it
+
+Find your account's rate limits in the provider's console. There are usually
+several: requests per minute, input tokens per minute and output tokens per
+minute. Then send the 50 calls concurrently, with enough workers to exceed one
+of them.
+
+If your limits are too generous to reach cheaply, do not spend money trying.
+Wrap your call function in a stub that raises a fake 429 on, say, every seventh
+call, and test against that.
+
+Now make the batch survive:
+
+```python
+def call_with_retry(request, max_attempts=6, base=1.0, cap=30.0):
+    for attempt in range(max_attempts):
+        try:
+            return call(request)
+        except RateLimited as e:
+            wait = e.retry_after or random.uniform(0, min(cap, base * 2 ** attempt))
+            time.sleep(wait)
+    raise GaveUp(request)
+```
+
+Finish with a check that does not trust the loop: the set of ticket ids you
+sent equals the set of ids you have results for, and no id appears twice.
+
+## Common walls
+
+**Your total is slightly off from $18.9382.** You billed cached tokens twice,
+once inside `input_tokens` and once on their own. Subtract first.
+
+**Your percentiles do not match.** You included the 429 and 408 rows, or your
+library uses a different interpolation method. The 429 rows also have a null
+`ttft_ms`, which some tools silently turn into zero.
+
+**Time to first token equals total time.** You are not streaming, or you are
+timing the arrival of the response headers and not the first text.
+
+**You cannot trigger a 429.** Use the stub. The retry logic is what is being
+tested, not your provider.
+
+**The concurrent run is slower than the sequential one.** Every worker is
+backing off at once. That is the limit working. Fewer workers that stay under
+the limit finish sooner than many workers that keep hitting it.
+
+## Before you move on
+
+You should be able to look at any usage block and say what it cost, and look at
+any feature and say whether its latency is dominated by reading or by writing.
+
+Node 0.5 (A client you can trust) takes the retry loop, the timings and the log
+format from this session and turns them into the one function every later node
+calls.

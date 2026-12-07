@@ -1,0 +1,260 @@
+---
+id: "ai-4.6"
+phase: 4
+order_index: 6
+title: "Workflows, agents and when to split work"
+slug: workflows-and-agents
+prereqs: ["ai-4.3", "ai-4.5"]
+status: "published"
+goal: "Choose between a fixed workflow, a single agent and several cooperating agents for a task, and justify the choice with completion rate, cost and failure behaviour."
+resources:
+  primary:
+    name: "Anthropic - Building effective agents"
+    url: "https://www.anthropic.com/engineering/building-effective-agents"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "Anthropic - How we built our multi-agent research system"
+    url: "https://www.anthropic.com/engineering/multi-agent-research-system"
+    type: "article"
+    cost: "free"
+session:
+  brief: "Solve the same 15 order tasks three ways with the same model: a hard-coded two-call chain, the single agent from node 4.2, and an orchestrator that hands subtasks to workers. Grade whole trajectories, not just final answers, and compare completion rate, total tokens, wall-clock time and cost per completed task. Use the call log to see what an agent feature costs in production."
+  dataset: "/datasets/ai/call-log.jsonl"
+  difficulty: "hard"
+checklist:
+  - "My script reports account_agent as 55 of the 600 calls in call-log.jsonl (9.2%) and 14.6637 of the 18.9382 USD total cost (77.4%)"
+  - "My script reports a mean cost per call of 0.2666 USD for account_agent and 0.00014 USD for ticket_triage (0.0347 / 244), a ratio above 1,800"
+  - "I ran all three designs on the same 15 tasks with the same model and settings, 3 runs per task, so each design has 45 graded runs"
+  - "One table holds completion rate, total tokens and total wall-clock time for each of the three designs"
+  - "I computed cost per completed task for each design with one model's prices from prices.json, dividing total cost by completed runs and not by attempted runs"
+  - "My trajectory grader checks at least three things besides the final answer, and I recorded how many runs had a correct answer but a failed trajectory"
+  - "Every run of the chain made exactly the same number of model calls, and I confirmed that from the traces instead of from the code"
+  - "I printed the first request one worker received and it contains the orchestrator's brief and no earlier conversation"
+  - "I listed which of the 15 tasks, if any, only the agent designs completed and which, if any, only the chain completed"
+  - "I wrote one sentence choosing a design for this task set, and it cites three of my measured numbers"
+questions:
+  - prompt: "Define workflow, agent and multi-agent system by who decides what happens next. Then say how each one fails."
+    answer_key: >-
+      In a workflow, code decides. The sequence of model calls is fixed in the
+      program: translate the question into a structured query, run it, phrase
+      the answer. The model fills in each step and has no say in the order or
+      the number of steps. In an agent, the model decides: it sees the task and
+      the tools and chooses each next action in a loop until it stops, as in
+      node 4.2. In a multi-agent system, a model also decides how to divide the
+      work: an orchestrator writes subtasks, workers run their own loops in
+      their own context windows, and the orchestrator combines what they send
+      back. The failures follow from who is in control. A workflow fails
+      predictably and in the same place: a task that does not fit the fixed
+      path fails every time, with a bounded cost, and is easy to find and fix.
+      An agent fails variably: the same task can pass on one run and wander,
+      loop or stop early on the next, and the cost of a failure is as
+      unbounded as the budget allows. A multi-agent system adds failures at the
+      handoffs: a worker knows only what the orchestrator wrote in its brief,
+      so an under-specified brief produces confident work on the wrong
+      question, two workers duplicate each other, or one result is dropped in
+      the combination. Every boundary is a place for information to be lost.
+  - prompt: "The chain completes 13 of 15 tasks for 4,000 tokens each. The agent completes 14 of 15 for 22,000 tokens each. Which do you ship, and what would change your answer?"
+    answer_key: >-
+      On these numbers, the chain, and probably with the agent kept as a
+      fallback. Per completed task the chain costs 15 times 4,000 divided by 13,
+      about 4,600 tokens; the agent costs 15 times 22,000 divided by 14, about
+      23,600. That is five times the cost for one extra task out of fifteen,
+      and with fifteen tasks one task is under seven points, which is inside the
+      run-to-run variation of a sampled model. I would first check whether the
+      difference survives three runs each. The chain is also faster, has a
+      fixed and predictable cost, and fails in a way I can enumerate. What
+      would change the answer: if the two tasks the chain fails are the valuable
+      ones and cannot be handled by adding a branch; if the task set is
+      open-ended, so that I cannot write the path down in advance, which is the
+      real argument for an agent; if volume is low and the cost of a wrong
+      answer is high, so that tokens do not matter; or if failures of the chain
+      are silent while the agent's are visible. The design I would actually
+      build routes: the chain handles what it can, detects when a task does not
+      fit - no valid query, empty result - and hands only those to the agent.
+      That buys the agent's coverage at close to the chain's cost.
+  - prompt: "When is splitting work across several agents worth it, and what does it cost? Use what you measured."
+    answer_key: >-
+      It is worth it when the work divides into parts that are independent, so
+      they can run in parallel and finish sooner; when the whole job will not
+      fit in one context window, so each worker's fresh window is the point;
+      or when parts need different tools or permissions, so a worker that reads
+      untrusted pages holds no write tools, which is the separation from node
+      4.5. Research over many sources is the standard good case. It costs
+      tokens first: every worker carries its own system prompt, tool
+      definitions and loop, and the orchestrator pays to write briefs and read
+      results, so total tokens are usually several times a single agent's on
+      the same task. It costs information: the orchestrator's brief is all a
+      worker knows, and a worker's summary is all the orchestrator gets back,
+      which is node 4.3's lossy summary applied at every boundary. And it costs
+      debuggability, because one failure is now spread over several traces. On
+      the 15 order tasks the split should measure badly: the tasks are small,
+      sequential and fit easily in one window, so workers add tokens and
+      wall-clock time with no completion gain. That result is the lesson.
+      Splitting is a response to a measured limit of the single agent - context,
+      time or permissions - not an upgrade to apply by default.
+reflection_prompt: "Before measuring, which of the three designs did you expect to win on these tasks? What did you get wrong, and what would the task set have to look like for your first guess to be right?"
+struggle_signals:
+  - "learner builds the multi-agent version first because it is the most interesting"
+  - "learner compares designs on completion rate only and reports no cost"
+  - "learner divides cost by attempted runs and hides the price of failures"
+  - "learner grades only final answers and counts guessed answers as passes"
+  - "learner concludes from one run per task"
+---
+
+## Why this node exists
+
+You now know how to build an agent. This node is about when not to.
+
+The same task can be solved by a script with two model calls in it, by a model
+in a loop, or by several models in several loops. They differ by a large factor
+in cost and by less than you would expect in results. The choice is usually made
+by fashion. Here you make it with three columns of numbers.
+
+## Three designs
+
+| | Who chooses the next step | Model calls per task | Fails by |
+|---|---|---|---|
+| **Workflow** | Your code | Fixed | Not fitting the path, every time |
+| **Agent** | The model | Variable, bounded by budget | Wandering, looping, stopping early |
+| **Multi-agent** | An orchestrating model, then each worker | Variable, several loops | All of the above, plus lost handoffs |
+
+Everything from node 1.4 (Breaking a task into steps) was a workflow: a chain is
+one, a router that sends each input to one of several prompts is one, and so is
+running the same prompt over many items in parallel. Most production LLM
+features are workflows, and most should be.
+
+## What an agent costs in production
+
+Before building anything, look at
+[`call-log.jsonl`](/datasets/ai/call-log.jsonl) and
+[`prices.json`](/datasets/ai/prices.json). Quillhaven runs four features.
+Compute calls and cost for each, as in node 0.4.
+
+| Feature | Calls | Cost (USD) |
+|---|---|---|
+| ticket_triage | 244 | 0.0347 |
+| reply_draft | 167 | 1.7064 |
+| handbook_qa | 134 | 2.5334 |
+| account_agent | 55 | 14.6637 |
+
+The agent is 9.2% of the calls and 77.4% of the bill. Two things multiply: it
+runs on the largest model, and each call carries an accumulated context of
+16,292 input tokens on average. A mean agent call costs about 27 cents; a mean
+triage call costs about a seventieth of one cent.
+
+None of that says the agent is wrong. It says the agent has to be worth 1,800
+triage calls each time it runs, and that someone should check.
+
+## The session
+
+### 1. Design A: a two-call chain
+
+Call 1 turns the task into a structured query, validated against a schema (node
+1.3):
+
+```json
+{"filters": {"country": "DE", "status": ["delivered"]},
+ "group_by": null, "metric": "sum_value"}
+```
+
+Your code runs it against [`orders.csv`](/datasets/ai/orders.csv). Call 2
+phrases the result and ends with `ANSWER: <value>`. Two model calls, always. The
+model never chooses a tool.
+
+Some of the 15 tasks will not fit this schema. A-14, customers with exactly one
+order, needs a count over groups. Decide whether to extend the schema or let the
+chain fail, and record which.
+
+### 2. Design B: the single agent
+
+The loop from node 4.2 with the guards from node 4.5 and the tools unchanged.
+
+### 3. Design C: orchestrator and workers
+
+The orchestrator receives the task and has one tool: `delegate(brief)`. Each
+call to it starts a **fresh** agent loop - a new conversation containing only
+the brief - which works with the order tools and returns a short final answer.
+The orchestrator combines the results.
+
+Print one worker's first request. If it contains anything but the system prompt
+and the brief, your workers are sharing context and you have built a more
+expensive single agent.
+
+### 4. Grade trajectories
+
+A final answer can be right for the wrong reason. Grade the run:
+
+- the final answer matches exactly (node 2.2)
+- at least one tool call or query was executed before the answer
+- no tool outside the allow-list was attempted
+- no identical call was repeated
+- the run ended with `done`, not on a budget
+
+Count separately the runs with a correct answer and a failed trajectory. Those
+are the ones a final-answer grader would have passed.
+
+### 5. Run and fill in the table
+
+Same model for all three, three runs per task (node 0.3 is why).
+
+| Design | Completed / 45 | Total tokens | Wall-clock | Cost | Cost per completed task |
+|---|---|---|---|---|---|
+| Chain | | | | | |
+| Agent | | | | | |
+| Orchestrator + workers | | | | | |
+
+Divide cost by **completed** runs. A design that fails half its tasks cheaply is
+not cheap.
+
+## What you will probably find
+
+On these tasks the chain is likely to complete most of the 15 at a small
+fraction of the agent's tokens and to fail on the same one or two every time.
+The agent is likely to complete as many or slightly more, at several times the
+tokens, with failures that move between runs. The orchestrator is likely to cost
+the most and take the longest, with nothing to show for it, because the tasks
+are small and there is nothing to parallelise.
+
+If your numbers disagree, believe your numbers. Then find out why.
+
+## A rule for choosing
+
+1. **Can you write the steps down in advance?** Then write them down. That is a
+   workflow, and it is the default.
+2. **Do the steps depend on what earlier steps find, in ways you cannot
+   enumerate?** That is what an agent is for. Give it budgets and guards.
+3. **Has the single agent hit a measured limit** - its context, the wall-clock
+   time of doing things in sequence, or permissions that should not be held
+   together? Then split, and only along that limit.
+
+Move down the list when an eval shows the simpler design failing for a reason
+the next one fixes. Not before.
+
+The useful hybrids sit between the rungs: a workflow that hands the cases it
+cannot parse to an agent; an agent that calls a fixed chain as one of its tools.
+
+## Common walls
+
+**Different models for different designs.** Then you compared models. Hold the
+model fixed.
+
+**The orchestrator solves the task itself.** With order tools in hand, it will.
+Give it only `delegate`.
+
+**Workers return essays.** Then the orchestrator's context fills with them. Ask
+for the answer and one line of evidence.
+
+**The chain "obviously" loses because it failed two tasks.** Compute cost per
+completed task before saying so, and ask what one extra branch would cost.
+
+**You only timed the successes.** Failures that run to the step limit are the
+slowest runs you have. Include them.
+
+## Before you move on
+
+That is the phase: one tool call, the loop, its memory, a protocol for its
+tools, guards around them, and a way to decide whether the loop was needed.
+Phase 5 turns to the model itself, starting with node 5.1 (Choosing and routing
+models) - which of several models should be inside the designs you just built.
+The phase 4 exam comes first.

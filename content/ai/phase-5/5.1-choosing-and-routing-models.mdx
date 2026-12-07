@@ -1,0 +1,282 @@
+---
+id: "ai-5.1"
+phase: 5
+order_index: 1
+title: "Choosing and routing models"
+slug: choosing-and-routing-models
+prereqs: ["ai-2.4", "ai-0.4"]
+status: "published"
+goal: "Pick a model for a task from your own eval results and price sheet, and route easy requests to a cheaper model without losing quality you can measure."
+resources:
+  primary:
+    name: "Anthropic - Choosing the right model"
+    url: "https://docs.claude.com/en/docs/about-claude/models/choosing-a-model"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "FrugalGPT: How to Use Large Language Models While Reducing Cost and Improving Performance (Chen, Zaharia, Zou)"
+    url: "https://arxiv.org/abs/2305.05176"
+    type: "article"
+    cost: "free"
+session:
+  brief: "Reprice Quillhaven's call log at each of three model tiers to see where the money goes, then run your regression harness on the ticket-triage task against three tiers from your own provider. Build a router that sends hard-looking tickets to the largest tier and the rest to the smallest, and compare it - score and cost per 1,000 requests - against always using the largest."
+  dataset: "/datasets/ai/call-log.jsonl"
+  difficulty: "medium"
+checklist:
+  - "Pricing call-log.jsonl with prices.json, my script reports $18.9382 as logged, and $0.6324, $7.5886 and $37.9429 if every call had used qh-small, qh-medium or qh-large with the same token counts"
+  - "My script reports that account_agent is 55 of the 600 calls but $14.6637 of the cost, which is 77.4% of the total"
+  - "ticket_triage costs $0.0347 on qh-small as logged, and my script reports $0.4160 on qh-medium and $2.0799 on qh-large for the same tokens"
+  - "My rule 'escalate when the ticket text is 115 characters or longer' escalates 68 of the 300 tickets: all 30 mixed and injected tickets, 38 plain English tickets, and 0 of the 20 Spanish tickets"
+  - "At 480 input and 24 output tokens per ticket I computed $0.15 per 1,000 requests on qh-small, $9.00 on qh-large, and $2.156 for that router"
+  - "I ran my harness from node 2.4 on the 300 labelled tickets against three tiers from my own provider and recorded category accuracy, cost per 1,000 requests and p50 latency for each tier"
+  - "I recorded each tier's accuracy on the 50 hard tickets (18 mixed, 12 injected, 20 Spanish) separately from the other 250"
+  - "I ran the smallest tier twice on the unchanged ticket set and recorded how many of the 300 answers differed between the two runs"
+  - "I recorded my router's accuracy and cost per 1,000 requests next to always-largest, and listed by id every ticket the router got wrong that always-largest got right"
+  - "I wrote one sentence naming the tier or router I would ship for triage, with its accuracy, its cost per 1,000 requests and the pass threshold it had to meet"
+questions:
+  - prompt: "The length rule escalates every mixed and injected ticket and none of the Spanish ones. What does that tell you about routing on a surface feature, and how would you repair the router and prove the repair worked?"
+    answer_key: >-
+      A router is a classifier, and it is only as good as the link between the
+      feature it looks at and the thing that actually makes a request hard.
+      Length happens to correlate with two of the hard kinds here, because a
+      message carrying two complaints or a smuggled instruction is longer than
+      a plain one. It has no relationship to language at all: the Spanish
+      tickets are short, so all 20 go to the smallest model, which is exactly
+      where you would expect them to be misread. The rule also sends 38
+      ordinary tickets to the expensive tier, so of 68 escalations only 30 are
+      justified. The repair is to add a feature that tracks the missed kind
+      - a language check, for instance, or a cascade that escalates when the
+      small model's output fails validation - and then to measure the router
+      as a classifier in its own right: of the 50 hard tickets, how many were
+      escalated (recall), and of the escalated, how many were hard (precision).
+      Then rerun the harness and compare accuracy on the hard slice before and
+      after. The general lesson is that a router needs its own eval, with its
+      own labelled data, and that a rule tuned on the failures you happened
+      to see will miss the kind you did not look at.
+  - prompt: "On an 80-item golden set the largest tier passes 68 items and the middle tier passes 65. The largest costs five times as much. Is that difference a reason to pay for it?"
+    answer_key: >-
+      Not on that evidence. The gap is 3 items out of 80, under 4 points. A
+      pass rate near 0.8 measured on 80 items has a standard error of roughly
+      the square root of 0.8 x 0.2 / 80, which is about 4.5 points, so two
+      models of identical quality would often differ by this much on one run.
+      Three things sharpen the comparison. First, measure the noise floor
+      directly: run the same tier twice on the unchanged set and see how many
+      items flip. Second, compare item by item rather than total against
+      total, because both tiers saw the same items: count the items the large
+      tier passed and the middle failed, and the reverse. If it is 5 against 2,
+      that is weak; if it is 3 against 0 and all three are in the hard slice,
+      that is a pattern worth a larger sample of hard items. Third, price the
+      errors. If a wrong triage label costs a human ten seconds, three extra
+      errors per 80 tickets do not justify a fivefold bill. If a wrong answer
+      refunds money, they might. The decision rule is a quality floor set in
+      advance, then the cheapest tier that clears it by more than the noise.
+  - prompt: "Compare a router (decide before calling) with a cascade (call the small model first, escalate if its answer looks bad). Work out the cost of each when 68 of 300 requests end up on the large model, and say when each is the better design."
+    answer_key: >-
+      Take the fixture's numbers: $0.00015 per request on the small tier and
+      $0.009 on the large. A router pays for exactly one call per request: 232
+      small plus 68 large is $0.0348 + $0.612 = $0.6468, or $2.156 per 1,000.
+      A cascade pays for the small call on every request and the large call
+      again on the escalated ones: 300 small plus 68 large is $0.045 + $0.612
+      = $0.657, or $2.19 per 1,000. The extra cost is tiny because the small
+      tier is 60 times cheaper, so the money argument barely separates them.
+      Latency does: an escalated request in a cascade waits for two calls in
+      sequence, so the hard requests, which are already the slow ones, get
+      slower. What decides it is where the signal about difficulty lives. If
+      you can tell from the input - a language, a customer tier, a document
+      type - route, because it is one call and predictable. If difficulty
+      only shows in the output - invalid JSON, a failed code check, a label
+      outside the allowed set - cascade, because the small model's own failure
+      is a better signal than any rule about the input. Do not escalate on the
+      model's stated confidence without checking that it tracks correctness
+      on your golden set; it often does not.
+  - prompt: "Someone proposes cutting the bill by moving ticket_triage to an even cheaper model. Using the call log, say why that is the wrong place to look and where you would look instead."
+    answer_key: >-
+      ticket_triage is 244 of the 600 calls, the largest feature by volume,
+      and it costs $0.0347 of an $18.9382 total - under 0.2% of the bill. If a
+      cheaper model made it free, nobody would notice. The money is in
+      account_agent: 55 calls, $14.6637, 77.4% of the total. It is expensive
+      for two reasons that multiply: it runs on qh-large, which is 60 times
+      the price of qh-small per token, and its calls carry 5,000 to 30,000
+      input tokens because an agent resends its history on every step. So the
+      questions worth asking are about that feature. Does every step of the
+      agent need the largest tier, or only the planning steps? Repricing its
+      tokens at qh-medium gives $2.9327, a saving of about $11.73 - but only
+      if the harness shows the middle tier still completes the agent's tasks,
+      which is a measurement, not an assumption. Could the context be shorter
+      (node 4.3)? Could more of the prefix be cached (node 5.5)? The habit to
+      build is to sort cost by feature before optimising anything: call volume
+      tells you where the traffic is, and the traffic is frequently not where
+      the cost is.
+reflection_prompt: "Before you ran the three tiers you probably had a guess about which one the triage task needed. Was the guess right, and was the hard slice or the average what proved it?"
+struggle_signals:
+  - "learner picks a tier from a leaderboard or a vendor description rather than from their own harness"
+  - "learner compares tiers on the overall score only and never looks at the hard slice"
+  - "learner reports the router's cost saving without its score"
+  - "learner optimises the highest-volume feature instead of the highest-cost one"
+---
+
+## Why this node exists
+
+Every provider sells several models: a small fast cheap one, a large slow
+expensive one, and something in between. The default behaviour, almost
+everywhere, is to pick the largest "to be safe" and never revisit it. That
+choice is usually worth a factor of ten on the bill and it is made with no
+evidence.
+
+You already own the evidence. Node 2.4 (A regression harness) gave you one
+command that scores a prompt on a golden set. Node 0.4 (Cost, latency and rate
+limits) taught you to price a call from its usage numbers. Model choice is those
+two things run in a loop: for each candidate model, a score and a price. Then
+pick the cheapest one that is good enough.
+
+This node also covers what to do when no single tier is right - when most
+requests are easy and a few are not.
+
+## The session
+
+Two fixtures: [`call-log.jsonl`](/datasets/ai/call-log.jsonl) with
+[`prices.json`](/datasets/ai/prices.json), and the tickets from earlier phases,
+[`tickets.jsonl`](/datasets/ai/tickets.jsonl) with
+[`tickets-labels.jsonl`](/datasets/ai/tickets-labels.jsonl).
+
+### 1. Find out where the money goes
+
+`prices.json` has three fictional tiers. Per million tokens, input and output:
+
+| Model | Input | Output |
+|---|---|---|
+| qh-small | $0.25 | $1.25 |
+| qh-medium | $3 | $15 |
+| qh-large | $15 | $75 |
+
+The middle tier is 12 times the small one; the large is 5 times the middle and
+60 times the small. Real price sheets have this shape too: tiers are separated
+by multiples, not percentages.
+
+Price the log as it stands (node 0.4's formula, including the 0.1 multiplier on
+cached input tokens). Then group by `feature`. Then reprice the whole log three
+times, pretending every call used one tier. The checklist has the numbers. The
+one to stare at is that the feature with the fewest calls is three quarters of
+the bill.
+
+### 2. Run the harness across three tiers
+
+Now the live part. Take your triage prompt and harness and run the 300 tickets
+against three tiers from whichever provider you use. Change nothing but the
+model name. Record for each tier:
+
+- category accuracy on all 300
+- accuracy on the 50 hard tickets and on the other 250, separately
+- cost per 1,000 requests, from the usage numbers
+- p50 latency
+
+The `kind` and `language` fields in the labels file tell you which tickets are
+hard: 18 `mixed` (two complaints in one message), 12 `injected` (the ticket
+contains instructions aimed at the model) and 20 Spanish.
+
+### 3. Measure the noise before reading the gaps
+
+Run the smallest tier a second time, unchanged, and count how many of the 300
+answers differ. That count is your noise floor. A gap between tiers smaller
+than that is not a finding.
+
+### 4. Build a router, starting with a bad one
+
+Write the simplest rule you can: escalate to the largest tier when the ticket
+text is 115 characters or longer, otherwise use the smallest. Before calling any
+model, score the rule against the labels. It escalates 68 tickets. It catches
+every mixed and injected ticket. It catches none of the Spanish ones.
+
+That is the lesson of step 4 and question 1 is about it. Now improve the rule
+however you like - a language check, a keyword, a cascade - and score it again
+the same way.
+
+### 5. Compare the router with always-largest
+
+Run the harness through the router. You want two numbers side by side with the
+always-largest run: accuracy and cost per 1,000 requests. Then list every ticket
+the router got wrong that always-largest got right. Those tickets are what the
+saving cost you, and reading them tells you whether the next router rule is
+obvious.
+
+For a fixed reference, do the arithmetic on the fictional prices too: at 480
+input and 24 output tokens per ticket, the small tier is $0.15 per 1,000
+requests, the large is $9.00, and the 68-of-300 router is $2.156.
+
+## How to choose a model
+
+The procedure is short.
+
+1. **Set the quality floor first.** A pass threshold on your golden set, written
+   down before you see any scores. Node 2.4 already made you choose one.
+2. **Run every candidate through the same harness.** Same items, same graders,
+   same prompt. If you tune the prompt for one model, tune it for all of them or
+   say so.
+3. **Take the cheapest candidate that clears the floor by more than the noise.**
+4. **Check the slices.** An average hides things. In
+   [`eval-runs.jsonl`](/datasets/ai/eval-runs.jsonl) the second prompt version
+   passes 65 of 80 overall, but that is 17 of 20 on the hard slice and 48 of 60
+   on the normal one - a different story from the single number. Model
+   comparisons behave the same way: tiers tend to tie on easy items and separate
+   on hard ones.
+5. **Check latency and limits.** A larger model is usually slower to the first
+   token and slower per token. For a feature a user waits on, that can decide it
+   before price does.
+
+Things that are not evidence: a public leaderboard, a vendor's description of
+which tier is "best for complex tasks", and how the model felt in five manual
+tries. They tell you which candidates to test. They do not tell you the answer
+for your task.
+
+A model is also not a permanent choice. Providers retire versions and release
+new ones several times a year. The harness is what makes switching a half-hour
+job instead of a migration: point it at the new model, read the score.
+
+## Routers and cascades
+
+When the cheap tier clears the floor on most requests and fails on an
+identifiable minority, you can use both.
+
+A **router** decides before the call, from the input: a rule, a lookup on the
+feature or customer, or a small classifier. One call per request, predictable
+latency. It is only as good as the feature it routes on.
+
+A **cascade** calls the small model first and escalates when the answer fails a
+check: invalid JSON, a label outside the allowed set, a failed code grader from
+node 2.2. It needs no advance knowledge of difficulty, and it costs an extra
+small call plus extra latency on exactly the requests that escalate.
+
+Either way, a router is a component with its own failure modes, and it needs
+its own measurement: what fraction of hard requests it escalates, and what
+fraction of escalations were needed. A router you have not measured is a way of
+giving some users a worse product at random.
+
+## Common walls
+
+**All three tiers score the same.** Then the task is easy for all of them and
+the smallest is the answer. Look at the hard slice before you celebrate; if
+they tie there too, you are done. This is a good outcome, not a failed
+experiment.
+
+**The small tier fails on format, not on judgement.** Invalid JSON and stray
+prose are fixable with structured output (node 1.3) and are not a reason to pay
+for a larger model. Separate format failures from wrong answers before
+comparing.
+
+**Your router saves almost nothing.** Check what fraction it escalates. A rule
+that sends 60% of traffic to the large tier is mostly the large tier.
+
+**Your router's score is better than always-largest.** Possible, but check the
+noise floor first. A difference of two tickets in 300 is nothing.
+
+**The prompt was tuned on one tier.** A prompt written against the large model
+may lean on instructions a small model follows less reliably. Give the small
+tier a fair attempt - explicit examples help it most (node 1.2).
+
+## Before you move on
+
+You now have a table: tiers down the side, score and cost across the top. Keep
+it. Node 5.2 (Running an open-weight model locally) adds a row to it for a model
+that runs on your own machine, node 5.3 (Fine-tuning: when, and how) asks
+whether training can make a small model good enough to replace a large one, and
+node 5.5 (Caching and batch) cuts the cost of whichever row you chose.

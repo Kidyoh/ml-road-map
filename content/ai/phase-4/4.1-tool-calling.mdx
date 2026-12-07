@@ -1,0 +1,273 @@
+---
+id: "ai-4.1"
+phase: 4
+order_index: 1
+title: "Tool calling"
+slug: tool-calling
+prereqs: ["ai-1.3", "ai-2.4"]
+status: "published"
+goal: "Describe a function to a model, execute the call it asks for, return the result, and handle the calls that arrive malformed or aimed at the wrong tool."
+resources:
+  primary:
+    name: "Anthropic - Tool use overview"
+    url: "https://docs.claude.com/en/docs/agents-and-tools/tool-use/overview"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "OpenAI - Function calling guide"
+    url: "https://platform.openai.com/docs/guides/function-calling"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "Write three tools over Quillhaven's orders file whose purposes overlap on purpose: get one order, find orders, count orders. Give them to a model with deliberately vague descriptions, run 40 requests you labelled in advance, and log which tool was chosen with which arguments. Then rewrite only the descriptions and run the same 40 again."
+  dataset: "/datasets/ai/orders.csv"
+  difficulty: "medium"
+checklist:
+  - "My loader reads orders.csv as 400 orders from 89 distinct customers, with a total value (quantity x unit_price) of 177,785"
+  - "Called directly from Python with no model involved, get_order('QH-70123') returns one SLATE at 479 with status cancelled, and count_orders(status='refunded') returns 42"
+  - "find_orders(country='DE', status='delivered') returns 30 rows whose values sum to 13,635, and get_order('QH-70400') returns an error result instead of raising (the file ends at QH-70399)"
+  - "I wrote 40 requests and labelled each with its expected tool before running anything: 12 for each of the three tools and 4 that need no tool at all"
+  - "I recorded correct-tool rate and valid-argument rate out of 40 with the vague descriptions, and again after rewriting the descriptions with nothing else changed"
+  - "For the 4 no-tool requests I recorded how many times the model called a tool anyway, before and after the rewrite"
+  - "Every invalid call I logged is sorted into one of four bins - arguments not parseable, required field missing, wrong type, value outside the allowed set - with a count for each"
+  - "I fed my executor three broken calls by hand - an unknown tool name, a missing order_id, and status 'refund' - and each came back as an error result the model could read, not a stack trace"
+  - "My executor handles a response containing two tool calls by returning one result per call id, and I tested that with a hand-built response"
+  - "I measured input tokens for the same request with and without the three tool definitions attached, and recorded the difference"
+questions:
+  - prompt: "Walk through one complete tool call, message by message, and say exactly which program does what. Then say what that implies about how far you can trust the arguments."
+    answer_key: >-
+      My program sends the request: the conversation so far plus a list of tool
+      definitions, each a name, a description in prose and a JSON Schema for the
+      arguments. The model cannot run anything. It reads the definitions as part
+      of its input and, if it decides a tool is needed, its output is a
+      structured tool call instead of (or alongside) text: a call id, a tool
+      name and an arguments object. The response's stop reason says it stopped
+      to use a tool. My program then looks up the name, validates the arguments,
+      runs my function, and appends two messages to the conversation: the
+      model's own tool-call message, unchanged, and a tool result carrying the
+      same call id. I send the whole conversation again and the model continues,
+      now with the result in view. So the model only ever proposes, and my code
+      disposes. The implication is that the arguments are model output, and
+      model output is untrusted input, exactly like the JSON in node 1.3
+      (Structured output you can parse). The schema is a strong hint, and some
+      providers can enforce it, but values can still be wrong: an order id that
+      does not exist, a status spelled "refund", a country written "Germany".
+      The executor has to validate before it acts, every time.
+  - prompt: "Rewriting the descriptions moved your correct-tool rate. Say what a good tool description contains, what belongs in the schema instead, and how you would know a description is still the problem."
+    answer_key: >-
+      The description is the only thing the model knows about the tool, so it is
+      a prompt and gets written like the spec in node 1.1 (A prompt is a spec).
+      A good one says what the tool returns, when to use it, and when not to,
+      naming the neighbouring tool: "Returns only a number. Use this for any
+      'how many' question; use find_orders when you need the rows themselves."
+      Overlap is where selection goes wrong, so the boundary between two tools
+      has to be written down on both sides. It also states formats the model
+      cannot guess: order ids look like QH-70123, countries are two-letter
+      codes. What belongs in the schema is anything a machine can check: types,
+      required fields, and above all enums. Putting the five allowed statuses in
+      an enum removes most "value outside the allowed set" failures, because the
+      model sees the list. I know the description is still the problem by
+      reading the confusion table from my 40 labelled requests: if errors
+      cluster in one cell, say count questions answered with find_orders, the
+      boundary between those two is unclear. If errors are scattered, or the
+      model picks the right tool with wrong values, the fix is elsewhere - the
+      schema, the tool's design, or having too many similar tools.
+  - prompt: "A call arrives with status 'refund', which is not one of the five statuses. You could raise an exception, quietly correct it to 'refunded', or return an error to the model. Choose, and defend the choice against the other two."
+    answer_key: >-
+      Return an error to the model as the tool result, with a message it can act
+      on: "status must be one of delivered, shipped, processing, refunded,
+      cancelled; got 'refund'". The model reads tool results the way it reads
+      any other input, so a specific error usually produces a corrected call on
+      the next turn, and the loop recovers without a person. Raising an
+      exception throws that away. The conversation dies on a mistake the model
+      could have fixed in one more step, and the user sees a failure that was
+      never necessary. It is the right behaviour only for faults the model
+      cannot fix, such as the orders file being missing, and even then the model
+      should be told something. Quietly correcting is the tempting one and the
+      worst. Here the guess is probably right, but the habit generalises to
+      cases where it is not: mapping an unknown country to a default, or
+      trimming an id until it matches something. The tool then returns
+      confident results for a question nobody asked, and nothing in the log
+      shows that it happened. If I do want forgiving inputs, the place for it is
+      the declared contract - accept both spellings and say so in the schema -
+      and I still count how often each is used. One caution: cap retries, or a
+      model that keeps sending the same bad call will loop until the budget
+      stops it.
+  - prompt: "Why label 40 requests and compute two rates, when you could try a handful of requests and see that it works?"
+    answer_key: >-
+      Because tool selection is a classifier, and a classifier is measured on a
+      labelled set, not on impressions. A handful of requests that I think up
+      while building will be the ones the tools were designed around, phrased
+      the way I phrase things, so they pass, and they tell me nothing about the
+      boundaries. The 40 are a small golden set in the sense of node 2.1 (A
+      golden set): written and labelled before any run, with every tool
+      represented and with four requests where the right action is no call at
+      all, because calling a tool when none is needed is a failure a
+      happy-path test never shows. Two rates, because there are two different
+      failures with different fixes. Correct-tool rate measures selection and
+      is fixed mostly in descriptions. Valid-argument rate measures whether the
+      call can be executed and is fixed mostly in the schema and in stated
+      formats. One blended "it worked" number would hide which one moved. And
+      the set makes the rewrite an experiment: same requests, same model, same
+      settings, one change, so a difference between the two runs can be
+      attributed to the descriptions. With 40 items one request is 2.5 points,
+      so I treat a move of one or two requests as noise and not as a result.
+reflection_prompt: "Which of your three tools would you delete if you had to ship with two, and what would the other two need to say or return to cover for it?"
+struggle_signals:
+  - "learner expects the model to execute the function itself"
+  - "learner tests tool selection on requests invented after seeing the results"
+  - "learner lets a malformed call crash the program instead of returning an error result"
+  - "learner changes the descriptions, the schema and the requests in the same run and cannot attribute the difference"
+  - "learner never includes a request for which no tool should be called"
+---
+
+## Why this node exists
+
+Everything so far has had the model produce text for a person or JSON for your
+code. A tool call is the second of those with one addition: the JSON names a
+function you promised to run. That is the whole mechanism, and it is what lets a
+model look something up, compute something exactly, or change something in the
+world instead of guessing.
+
+It also introduces a classifier you did not train and have not measured. Given a
+request and a list of tools, the model picks one, or none, and fills in the
+arguments. Both steps fail, at rates you can count. This node counts them.
+
+## The mechanism
+
+A request with tools has one extra field: a list of tool definitions.
+
+```json
+{
+  "name": "count_orders",
+  "description": "Order info.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "status": {"type": "string"},
+      "country": {"type": "string"}
+    }
+  }
+}
+```
+
+The field names differ between providers - the schema may be called
+`parameters` or `input_schema`, and arguments may come back as an object or as a
+JSON string you must parse - but the shape is the same everywhere. The response
+either contains text, or one or more **tool calls**: an id, a tool name, and
+arguments. The model has run nothing. Your code runs the function, appends the
+model's tool-call message and a **tool result** with the matching id, and sends
+the conversation again.
+
+Two consequences. The definitions are input tokens, billed on every request that
+carries them. And the arguments are model output, to be validated like any other
+(node 1.3, Structured output you can parse).
+
+## The session
+
+### 1. Write the three tools, and test them without a model
+
+[`orders.csv`](/datasets/ai/orders.csv): 400 Quillhaven orders, eight columns.
+Order value is `quantity * unit_price`.
+
+| Tool | Returns |
+|---|---|
+| `get_order(order_id)` | one order, or an error |
+| `find_orders(customer_id, sku, status, country, month)` | matching rows, all filters optional |
+| `count_orders(...same filters...)` | a single number |
+
+They overlap deliberately. "How many orders did C-017 place?" can be answered by
+`count_orders` in a few tokens or by `find_orders` plus counting rows, which
+costs more and invites a miscount.
+
+Check them in plain Python first: 400 orders, 89 customers, 42 refunded,
+`QH-70123` is one SLATE at 479. A tool with a bug makes every later measurement
+meaningless, and a model will not tell you.
+
+### 2. Write an executor that never crashes
+
+```python
+def execute(call):
+    tool = TOOLS.get(call.name)
+    if tool is None:
+        return error(f"unknown tool {call.name!r}; available: {sorted(TOOLS)}")
+    problems = validate(call.arguments, tool.schema)   # node 1.3
+    if problems:
+        return error("; ".join(problems))
+    try:
+        return ok(tool.fn(**call.arguments))
+    except Exception as exc:
+        return error(f"{type(exc).__name__}: {exc}")
+```
+
+Every path returns something the model can read. Feed it the three broken calls
+from the checklist by hand before a model ever sees it.
+
+### 3. Label 40 requests before you run anything
+
+Twelve for each tool and four that need none ("What does SKU stand for?",
+"Thanks, that's all"). Write the expected tool next to each. Include phrasings
+that sit on the boundaries: "Show me order 70123", "Did C-017 ever get a
+refund?", "Orders from Germany in October".
+
+Label first. Labels written after you see the model's choices drift towards the
+model's choices.
+
+### 4. Run with bad descriptions
+
+"Gets orders." "Order lookup." "Order info." No formats, no enums. This is what
+tool descriptions look like when they are written last, which is usually.
+
+Log, per request: expected tool, chosen tool, raw arguments, whether the
+arguments validated, and the failure bin if not. Compute:
+
+- **correct-tool rate**: chosen tool equals expected tool (no call, for the four)
+- **valid-argument rate**: of the calls made, the arguments pass validation
+
+### 5. Rewrite only the descriptions and schemas
+
+Say what each tool returns, when to use it and when to use its neighbour instead.
+State the id format. Put statuses, SKUs and countries in enums. Change nothing
+else: same 40 requests, same model, same settings (node 2.4, A regression
+harness).
+
+Run again. Record both rates. Then read the requests that are still wrong.
+
+## What you should see
+
+The confusion is rarely random. It sits on one boundary - typically counting
+done through `find_orders` - and it sits on values the model had no way to know:
+`Germany` for `DE`, `70123` for `QH-70123`, `refund` for `refunded`. An enum
+fixes the second kind almost completely. Only a sentence in the description
+fixes the first.
+
+The no-tool requests are worth their four slots. A model given tools tends to
+use them, and "call a tool for a greeting" is a failure that costs money on
+every conversation.
+
+## Common walls
+
+**The API rejects your second request.** The tool result must follow the model's
+tool-call message, and its id must match. Append the model's message exactly as
+you received it; do not rebuild it from parts.
+
+**Arguments fail to parse.** Some providers return them as a string. Parse it,
+and treat a parse failure as bin one, not as a crash.
+
+**The model answers from the first result without calling again.** You capped
+`find_orders` at some number of rows and did not say so. A truncated result must
+say it is truncated and give the true count.
+
+**Two calls in one response.** Models may ask for several tools at once. Return
+a result for every id or the next request is rejected.
+
+**Both rates are 100% before the rewrite.** Your 40 requests are too polite.
+Add boundary cases, abbreviations and the phrasing a hurried colleague would
+use.
+
+## Before you move on
+
+You have one round trip: request, call, result, answer. Node 4.2 (An agent loop
+from scratch) puts that round trip inside a `while`, and everything measured
+here compounds: a tool chosen correctly nine times in ten is chosen correctly
+across three consecutive steps about seven times in ten.

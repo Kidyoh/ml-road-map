@@ -1,0 +1,363 @@
+---
+kind: "phase"
+phase: 2
+title: "Phase 2 exam: Evals first"
+time_limit_minutes: 45
+pass_mark: 70
+cooldown_hours: 12
+questions:
+  - id: "constant-answer-baseline"
+    covers: "ai-2.1"
+    variants:
+      - prompt: >-
+          A labelled ticket file has 250 tickets in five categories. Four of
+          the categories have 41, 57, 38 and 49 tickets; the rest are in the
+          fifth category. Before calling any model you compute the score of a
+          classifier that always answers with the single most common
+          category. What accuracy does it get? Give a fraction between 0 and
+          1, to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.26, tolerance: 0.0005 }
+        explanation: >-
+          The four known categories sum to 41 + 57 + 38 + 49 = 185, so the
+          fifth has 250 - 185 = 65 tickets and is the largest. Always
+          answering it is right 65 times in 250, which is 0.260. Any prompt
+          has to beat that number clearly before its score means anything.
+      - prompt: >-
+          A labelled ticket file has 320 tickets in five categories. Four of
+          the categories have 52, 71, 61 and 40 tickets; the rest are in the
+          fifth category. Before calling any model you compute the score of a
+          classifier that always answers with the single most common
+          category. What accuracy does it get? Give a fraction between 0 and
+          1, to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.3, tolerance: 0.0005 }
+        explanation: >-
+          The four known categories sum to 52 + 71 + 61 + 40 = 224, so the
+          fifth has 320 - 224 = 96 tickets and is the largest. Always
+          answering it is right 96 times in 320, which is 0.300. Any prompt
+          has to beat that number clearly before its score means anything.
+
+  - id: "reweight-slices-to-production"
+    covers: "ai-2.1"
+    variants:
+      - prompt: >-
+          Your golden set deliberately over-samples awkward tickets. It has
+          50 items: 30 plain and 20 awkward. The current prompt passes 27 of
+          the plain items and 11 of the awkward ones. In production, 92% of
+          tickets are plain and 8% are awkward. Reweight the two slice pass
+          rates by the production mix to estimate the production pass rate.
+          Give a fraction between 0 and 1, to 3 decimal places; enter just
+          the number.
+        answer: { type: "number", value: 0.872, tolerance: 0.0005 }
+        explanation: >-
+          Slice pass rates are 27 / 30 = 0.90 for plain and 11 / 20 = 0.55
+          for awkward. Weighted by the production mix: 0.92 * 0.90 + 0.08 *
+          0.55 = 0.828 + 0.044 = 0.872. The golden-set score itself is 38 /
+          50 = 0.76, which is lower because the set is 40% awkward on
+          purpose.
+      - prompt: >-
+          Your golden set deliberately over-samples awkward tickets. It has
+          60 items: 36 plain and 24 awkward. The current prompt passes 27 of
+          the plain items and 9 of the awkward ones. In production, 85% of
+          tickets are plain and 15% are awkward. Reweight the two slice pass
+          rates by the production mix to estimate the production pass rate.
+          Give a fraction between 0 and 1, to 3 decimal places; enter just
+          the number.
+        answer: { type: "number", value: 0.694, tolerance: 0.0005 }
+        explanation: >-
+          Slice pass rates are 27 / 36 = 0.75 for plain and 9 / 24 = 0.375
+          for awkward. Weighted by the production mix: 0.85 * 0.75 + 0.15 *
+          0.375 = 0.6375 + 0.05625 = 0.69375, which rounds to 0.694. The
+          golden-set score itself is 36 / 60 = 0.60, which is lower because
+          the set is 40% awkward on purpose.
+
+  - id: "set-overlap-jaccard"
+    covers: "ai-2.2"
+    variants:
+      - prompt: >-
+          A batch prompt must return the ids of the tickets that ask for a
+          refund. The expected set is T-03, T-07, T-11, T-15, T-20, T-22. The
+          model returns T-03, T-07, T-09, T-15, T-18. Your set-overlap grader
+          reports the Jaccard score: the size of the intersection divided by
+          the size of the union. What is it? Give a fraction between 0 and 1,
+          to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.375, tolerance: 0.0005 }
+        explanation: >-
+          The intersection is T-03, T-07 and T-15, so 3 ids. The union is the
+          6 expected ids plus the 2 returned ids that were not expected (T-09
+          and T-18), so 8 ids. Jaccard is 3 / 8 = 0.375. For comparison,
+          precision is 3 / 5 and recall is 3 / 6.
+      - prompt: >-
+          A batch prompt must return the ids of the tickets that ask for a
+          refund. The expected set is T-02, T-05, T-08, T-13, T-17. The model
+          returns T-02, T-05, T-08, T-10, T-13, T-19, T-21. Your set-overlap
+          grader reports the Jaccard score: the size of the intersection
+          divided by the size of the union. What is it? Give a fraction
+          between 0 and 1, to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.5, tolerance: 0.0005 }
+        explanation: >-
+          The intersection is T-02, T-05, T-08 and T-13, so 4 ids. The union
+          is the 5 expected ids plus the 3 returned ids that were not
+          expected (T-10, T-19 and T-21), so 8 ids. Jaccard is 4 / 8 = 0.500.
+          For comparison, precision is 4 / 7 and recall is 4 / 5.
+
+  - id: "trap-slice-behind-overall-score"
+    covers: "ai-2.2"
+    variants:
+      - prompt: >-
+          You grade the refund_amount field on 400 tickets with a numeric
+          tolerance grader. 300 tickets contain no dollar figure and are
+          labelled null. 70 contain a dollar figure that is the refund
+          requested. The other 30 contain a dollar figure but no refund is
+          requested, so the label is null. A prompt scores 0.955 overall on
+          this field and is correct on every one of the 370 tickets outside
+          that last group. On how many of the 30 trap tickets is it correct?
+          The answer is a whole number; enter just the number.
+        answer: { type: "number", value: 12, tolerance: 0 }
+        explanation: >-
+          An overall score of 0.955 on 400 tickets is 382 correct. 370 of
+          those are outside the trap group, leaving 382 - 370 = 12 correct
+          among the 30 traps, a slice score of only 0.40. The rule 'copy the
+          first dollar figure' would already score 370 / 400 = 0.925, so the
+          overall number hides where the real test is.
+      - prompt: >-
+          You grade the refund_amount field on 500 tickets with a numeric
+          tolerance grader. 380 tickets contain no dollar figure and are
+          labelled null. 80 contain a dollar figure that is the refund
+          requested. The other 40 contain a dollar figure but no refund is
+          requested, so the label is null. A prompt scores 0.95 overall on
+          this field and is correct on every one of the 460 tickets outside
+          that last group. On how many of the 40 trap tickets is it correct?
+          The answer is a whole number; enter just the number.
+        answer: { type: "number", value: 15, tolerance: 0 }
+        explanation: >-
+          An overall score of 0.95 on 500 tickets is 475 correct. 460 of
+          those are outside the trap group, leaving 475 - 460 = 15 correct
+          among the 40 traps, a slice score of only 0.375. The rule 'copy the
+          first dollar figure' would already score 460 / 500 = 0.92, so the
+          overall number hides where the real test is.
+
+  - id: "judge-cohens-kappa"
+    covers: "ai-2.3"
+    variants:
+      - prompt: >-
+          You and a model judge each labelled the same 100 outputs pass or
+          fail. Both said pass on 52. Both said fail on 23. You said fail and
+          the judge said pass on 17. You said pass and the judge said fail on
+          8. Compute Cohen's kappa between you and the judge: (observed
+          agreement - chance agreement) / (1 - chance agreement), where
+          chance agreement is the probability that two independent graders
+          with these pass rates give the same label. Give your answer to 3
+          decimal places; enter just the number.
+        answer: { type: "number", value: 0.459, tolerance: 0.0005 }
+        explanation: >-
+          Observed agreement is (52 + 23) / 100 = 0.75. You pass 52 + 8 = 60,
+          the judge passes 52 + 17 = 69. Chance agreement is 0.60 * 0.69 +
+          0.40 * 0.31 = 0.414 + 0.124 = 0.538. Kappa is (0.75 - 0.538) / (1 -
+          0.538) = 0.212 / 0.462 = 0.4589, which rounds to 0.459. Raw
+          agreement of 75% overstates a judge that is only moderately better
+          than chance.
+      - prompt: >-
+          You and a model judge each labelled the same 100 outputs pass or
+          fail. Both said pass on 66. Both said fail on 18. You said fail and
+          the judge said pass on 6. You said pass and the judge said fail on
+          10. Compute Cohen's kappa between you and the judge: (observed
+          agreement - chance agreement) / (1 - chance agreement), where
+          chance agreement is the probability that two independent graders
+          with these pass rates give the same label. Give your answer to 3
+          decimal places; enter just the number.
+        answer: { type: "number", value: 0.585, tolerance: 0.0005 }
+        explanation: >-
+          Observed agreement is (66 + 18) / 100 = 0.84. You pass 66 + 10 =
+          76, the judge passes 66 + 6 = 72. Chance agreement is 0.76 * 0.72 +
+          0.24 * 0.28 = 0.5472 + 0.0672 = 0.6144. Kappa is (0.84 - 0.6144) /
+          (1 - 0.6144) = 0.2256 / 0.3856 = 0.5851, which rounds to 0.585. Raw
+          agreement of 84% flatters the judge because most outputs pass.
+
+  - id: "judge-recall-on-failures"
+    covers: "ai-2.3"
+    variants:
+      - prompt: >-
+          A model judge and a human graded the same 200 outputs. Both said
+          pass on 118. Both said fail on 40. The human said fail and the
+          judge said pass on 30. The human said pass and the judge said fail
+          on 12. Treating the human as correct, what fraction of the outputs
+          that should have failed did the judge fail? Give a fraction between
+          0 and 1, to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.571, tolerance: 0.0005 }
+        explanation: >-
+          The human failed 40 + 30 = 70 outputs. The judge failed 40 of
+          those, so it caught 40 / 70 = 0.5714, which rounds to 0.571. The
+          other 30 bad outputs went through as passes, which is also why the
+          judge reports a pass rate of 148 / 200 = 0.74 when the human's is
+          130 / 200 = 0.65.
+      - prompt: >-
+          A model judge and a human graded the same 150 outputs. Both said
+          pass on 84. Both said fail on 36. The human said fail and the judge
+          said pass on 21. The human said pass and the judge said fail on 9.
+          Treating the human as correct, what fraction of the outputs that
+          should have failed did the judge fail? Give a fraction between 0
+          and 1, to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.632, tolerance: 0.0005 }
+        explanation: >-
+          The human failed 36 + 21 = 57 outputs. The judge failed 36 of
+          those, so it caught 36 / 57 = 0.6316, which rounds to 0.632. The
+          other 21 bad outputs went through as passes, which is also why the
+          judge reports a pass rate of 105 / 150 = 0.70 when the human's is
+          93 / 150 = 0.62.
+
+  - id: "regressions-behind-a-net-gain"
+    covers: "ai-2.4"
+    variants:
+      - prompt: >-
+          Your harness runs two prompt versions over the same 120 golden
+          items. Version 1 passes 84 items. Version 2 passes 93 items. The
+          comparison shows that 21 items failed under version 1 and pass
+          under version 2. How many items passed under version 1 and fail
+          under version 2? The answer is a whole number; enter just the
+          number.
+        answer: { type: "number", value: 12, tolerance: 0 }
+        explanation: >-
+          The net change is 93 - 84 = 9 more passes. Net change equals fixed
+          minus regressed, so 9 = 21 - regressed and 12 items regressed. A
+          headline gain of 9 items is really 33 items changing, and the 12
+          that got worse are the ones to read before shipping.
+      - prompt: >-
+          Your harness runs two prompt versions over the same 150 golden
+          items. Version 1 passes 105 items. Version 2 passes 111 items. The
+          comparison shows that 19 items failed under version 1 and pass
+          under version 2. How many items passed under version 1 and fail
+          under version 2? The answer is a whole number; enter just the
+          number.
+        answer: { type: "number", value: 13, tolerance: 0 }
+        explanation: >-
+          The net change is 111 - 105 = 6 more passes. Net change equals
+          fixed minus regressed, so 6 = 19 - regressed and 13 items
+          regressed. A headline gain of 6 items is really 32 items changing,
+          and the 13 that got worse are the ones to read before shipping.
+
+  - id: "cost-of-a-cached-rerun"
+    covers: "ai-2.4"
+    variants:
+      - prompt: >-
+          An eval run has 80 items. For each item one call drafts a reply
+          (600 input tokens, 40 output tokens, on a model priced at 0.25
+          dollars per million input tokens and 1.25 per million output
+          tokens) and one call judges the draft (1,500 input tokens, 120
+          output tokens, on a model priced at 3 dollars per million input
+          tokens and 15 per million output tokens). Responses are cached by a
+          hash of the full request. You edit the drafting prompt, so all 80
+          drafting calls run again, but only 15 drafts come out different
+          from before, so only 15 judge calls miss the cache. What does this
+          rerun cost in dollars? Give your answer to 4 decimal places; enter
+          just the number.
+        answer: { type: "number", value: 0.1105, tolerance: 0.00005 }
+        explanation: >-
+          A drafting call costs (600 * 0.25 + 40 * 1.25) / 1,000,000 = 200 /
+          1,000,000 = 0.0002 dollars. A judge call costs (1,500 * 3 + 120 *
+          15) / 1,000,000 = 6,300 / 1,000,000 = 0.0063 dollars. The rerun is
+          80 * 0.0002 + 15 * 0.0063 = 0.016 + 0.0945 = 0.1105 dollars. A cold
+          run would have cost 80 * 0.0065 = 0.52, so the cache saved most of
+          it.
+      - prompt: >-
+          An eval run has 120 items. For each item one call drafts a reply
+          (800 input tokens, 150 output tokens, on a model priced at 0.5
+          dollars per million input tokens and 2 per million output tokens)
+          and one call judges the draft (2,000 input tokens, 100 output
+          tokens, on a model priced at 4 dollars per million input tokens and
+          20 per million output tokens). Responses are cached by a hash of
+          the full request. You edit the drafting prompt, so all 120 drafting
+          calls run again, but only 22 drafts come out different from before,
+          so only 22 judge calls miss the cache. What does this rerun cost in
+          dollars? Give your answer to 4 decimal places; enter just the
+          number.
+        answer: { type: "number", value: 0.304, tolerance: 0.00005 }
+        explanation: >-
+          A drafting call costs (800 * 0.5 + 150 * 2) / 1,000,000 = 700 /
+          1,000,000 = 0.0007 dollars. A judge call costs (2,000 * 4 + 100 *
+          20) / 1,000,000 = 10,000 / 1,000,000 = 0.01 dollars. The rerun is
+          120 * 0.0007 + 22 * 0.01 = 0.084 + 0.22 = 0.3040 dollars. A cold
+          run would have cost 120 * 0.0107 = 1.284, so the cache saved most
+          of it.
+
+  - id: "ceiling-from-largest-cause"
+    covers: "ai-2.5"
+    variants:
+      - prompt: >-
+          A prompt passes 63 of 90 golden items. You read all 27 failures and
+          tag each with one cause: 11 treat any dollar figure as a refund, 7
+          return invalid JSON, 5 misread Spanish tickets and 4 pick the wrong
+          complaint in a mixed ticket. If you completely fix the largest
+          cause and nothing else changes, what is the pass rate? Give a
+          fraction between 0 and 1, to 3 decimal places; enter just the
+          number.
+        answer: { type: "number", value: 0.822, tolerance: 0.0005 }
+        explanation: >-
+          The largest cause has 11 failures. Fixing all of them and nothing
+          else gives 63 + 11 = 74 passes out of 90, which is 0.8222 and
+          rounds to 0.822. That is a ceiling, not a forecast: a real fix can
+          be partial, break other items, or uncover a second problem on the
+          same items.
+      - prompt: >-
+          A prompt passes 84 of 120 golden items. You read all 36 failures
+          and tag each with one cause: 14 treat any dollar figure as a
+          refund, 9 return invalid JSON, 8 misread Spanish tickets and 5 pick
+          the wrong complaint in a mixed ticket. If you completely fix the
+          largest cause and nothing else changes, what is the pass rate? Give
+          a fraction between 0 and 1, to 3 decimal places; enter just the
+          number.
+        answer: { type: "number", value: 0.817, tolerance: 0.0005 }
+        explanation: >-
+          The largest cause has 14 failures. Fixing all of them and nothing
+          else gives 84 + 14 = 98 passes out of 120, which is 0.8167 and
+          rounds to 0.817. That is a ceiling, not a forecast: a real fix can
+          be partial, break other items, or uncover a second problem on the
+          same items.
+
+  - id: "rank-causes-by-count-times-cost"
+    covers: "ai-2.5"
+    variants:
+      - prompt: >-
+          After tagging failures you have four causes. You also wrote down a
+          rough cost per failure for each, in the same arbitrary units. json:
+          9 failures, cost 1 each. refund: 5 failures, cost 4 each.
+          injection: 2 failures, cost 12 each. spanish: 6 failures, cost 2
+          each. You decide to rank causes by failures multiplied by cost per
+          failure. Which cause ranks first? Enter its one-word name exactly
+          as written above.
+        answer: { type: "text", accept: ["injection"] }
+        explanation: >-
+          Count times cost gives json 9 * 1 = 9, refund 5 * 4 = 20, injection
+          2 * 12 = 24 and spanish 6 * 2 = 12. Injection ranks first with 24
+          even though it has the fewest failures. By count alone json would
+          have been first; the weights are what changed the order, which is
+          why they have to be written down.
+      - prompt: >-
+          After tagging failures you have four causes. You also wrote down a
+          rough cost per failure for each, in the same arbitrary units. json:
+          12 failures, cost 1 each. refund: 7 failures, cost 4 each.
+          injection: 1 failure, cost 15. spanish: 5 failures, cost 3 each.
+          You decide to rank causes by failures multiplied by cost per
+          failure. Which cause ranks first? Enter its one-word name exactly
+          as written above.
+        answer: { type: "text", accept: ["refund"] }
+        explanation: >-
+          Count times cost gives json 12 * 1 = 12, refund 7 * 4 = 28,
+          injection 1 * 15 = 15 and spanish 5 * 3 = 15. Refund ranks first
+          with 28. The single injection failure is the most costly per
+          failure but there is only one of it, and json has the most failures
+          but each is cheap.
+---
+
+## What this covers
+
+One exam for the whole of phase 2. Every node has two questions:
+
+- **2.1 A golden set** - the constant-answer baseline a prompt has to beat, and reweighting slice scores from an over-sampled set to a production mix
+- **2.2 Graders in code** - set overlap as a Jaccard score, and finding the slice score hidden behind an overall accuracy
+- **2.3 Using a model as a judge, and checking it** - Cohen's kappa from a confusion table, and how many real failures a judge catches
+- **2.4 A regression harness** - regressions hidden inside a net gain, and what a cached rerun costs
+- **2.5 Error analysis** - the ceiling from fixing the largest cause, and ranking causes by count times cost
+
+## How to prepare
+
+This is an open-tool exam. Use Python or a calculator freely; nothing needs to be memorised. Every number you need is in the prompt, with invented counts and prices. Nine answers are numbers and one is a single word taken from the prompt. Read each prompt for whether it wants a whole number or a fraction between 0 and 1, and for how many decimal places. If you do not pass, the questions use different numbers on a retake, so go back to the counting steps on the fixture files in the nodes you missed: each exam question is one of those steps with new numbers.

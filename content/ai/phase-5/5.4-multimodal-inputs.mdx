@@ -1,0 +1,296 @@
+---
+id: "ai-5.4"
+phase: 5
+order_index: 4
+title: "Images, documents and audio"
+slug: multimodal-inputs
+prereqs: ["ai-5.1"]
+status: "published"
+goal: "Send images, PDFs and audio to a model, account for what they cost in tokens, and evaluate extraction from them like any other output."
+resources:
+  primary:
+    name: "Anthropic - Vision"
+    url: "https://docs.claude.com/en/docs/build-with-claude/vision"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "OpenAI - Images and vision guide"
+    url: "https://platform.openai.com/docs/guides/images-vision"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "Render the first 20 Quillhaven orders as invoice images at two resolutions, so that you hold the gold labels, and extract six fields from each with a vision-capable model. Grade field by field, and record input tokens per document at each resolution. Then read values off a chart, and transcribe five spoken tickets and compute the word error rate."
+  dataset: "/datasets/ai/orders.csv"
+  difficulty: "medium"
+checklist:
+  - "My gold set is the first 20 rows of orders.csv (QH-70000 to QH-70019): 6 fields each, 120 fields in all, with quantities summing to 41 and quantity x unit_price summing to 9,919"
+  - "I rendered each order as an image at two resolutions, and the low one has exactly one sixteenth of the pixels of the high one (a quarter of the width and a quarter of the height)"
+  - "I recorded mean input tokens per document at each resolution from the usage block, and wrote the ratio between them next to the pixel ratio of 16"
+  - "I recorded field-level accuracy out of 120 at each resolution, and the high-resolution figure is at least as large as the low-resolution one"
+  - "I recorded accuracy for each of the 6 fields separately at the low resolution and named the worst one"
+  - "I recorded document-level accuracy (all 6 fields right) out of 20 at each resolution, and as a fraction it is no higher than the field-level accuracy at the same resolution"
+  - "For the low resolution I split the wrong fields into two counts: a confident wrong value, and a null or 'unreadable'"
+  - "My chart of all 400 orders by status has gold values 173 delivered, 67 shipped, 64 cancelled, 54 processing and 42 refunded, and I recorded the model's largest absolute error across the five bars at each resolution"
+  - "I transcribed spoken versions of tickets T-0002 to T-0006 (89 words of reference text), computed word error rate as (substitutions + deletions + insertions) / 89, and recorded whether QH-63556 and QH-28041 each survived character for character"
+  - "I computed cost per 1,000 documents at each resolution from my measured tokens and my provider's price, and wrote one sentence choosing a resolution with the accuracy and cost that justify it"
+questions:
+  - prompt: "Explain how an image becomes input tokens, why halving the width and height roughly quarters the cost, and why you cannot simply always send the smallest image."
+    answer_key: >-
+      A vision-capable model does not see a picture as one item. The image is
+      cut into a grid of small patches, each patch is turned into one or more
+      embeddings, and those enter the context window alongside the text
+      tokens. They are billed as input tokens and they take up context like
+      any other. The number of patches depends on the image's area, so the
+      token count is roughly proportional to width times height: halve both
+      and you have a quarter of the patches and about a quarter of the cost.
+      Providers differ in the details - some bill a fixed cost per tile, some
+      a number proportional to pixel count, and most resize anything above a
+      maximum dimension before the model sees it - so the only reliable
+      figure is the usage block on your own images. You cannot always send
+      the smallest image because the model can only read what the pixels
+      contain. Shrink an invoice until the digits are a few pixels high and a
+      3 and an 8 become the same blob; nothing downstream can recover that.
+      The failure is also uneven: large headings survive, small print and
+      long identifiers go first. So resolution is a dial with cost on one
+      side and legibility on the other, and you set it by measuring field
+      accuracy at each setting on a labelled set, which is what the session
+      does. A rough human check helps: if you can barely read it, do not
+      expect the model to.
+  - prompt: "At low resolution the model returned a quantity of 8 where the invoice said 3, with no sign of doubt. Why is that worse than returning null, and how do you design the extraction and the eval so that the difference is visible?"
+    answer_key: >-
+      A null is a failure you can route: send the document to a person, or
+      retry at a higher resolution. A confident wrong value passes every
+      schema check, flows into the order system and is discovered, if at all,
+      by a customer. Models asked to fill a field tend to fill it, because a
+      plausible value is the most likely continuation of the task as stated.
+      So the design has to make abstaining an explicit, permitted answer.
+      In the schema, every field is nullable, and the instructions say to
+      return null for anything that cannot be read with certainty and never
+      to guess. In the eval, score three outcomes per field rather than two:
+      correct, abstained, and wrong value. Field accuracy alone hides the
+      distinction, since both failures count the same. Then report the rate
+      of wrong values among the fields the model did answer, because that is
+      the error rate of what actually enters your system. Add cross-checks in
+      code where the document allows it: if the invoice prints a total,
+      quantity times unit price must equal it, and a mismatch is a free
+      signal that one of the three was misread. Finally, use the cheap
+      signal as a cascade (node 5.1): low resolution first, and a second pass
+      at high resolution when any field is null or a cross-check fails.
+  - prompt: "You need text out of a 30-page PDF. Describe the two ways it can reach a model, what each costs, and how you choose."
+    answer_key: >-
+      A PDF may contain a text layer, page images, or both. The first route
+      is to extract the text layer with an ordinary PDF library and send it
+      as text. It is cheap - a page of prose is a few hundred tokens - and
+      fast, and it works with any model. It loses layout: tables come out as
+      runs of numbers with no columns, multi-column pages interleave, and
+      anything that is a picture - a chart, a signature, a stamp - is absent.
+      For a scanned document there is no text layer at all and you get
+      nothing. The second route is to render each page as an image and send
+      the images. That handles scans, tables and charts, and it costs image
+      tokens for every page, commonly several times the text cost, with the
+      resolution trade-off from this node on top; 30 pages can also exceed
+      per-request image limits. Some APIs accept a PDF directly and do both
+      internally, which is convenient, but the cost is the same and you
+      should check the usage block. Choosing: test whether the text layer
+      exists and is sane - enough characters per page, real words - and use
+      text when it is and the content is prose. Use images for scans and for
+      pages where layout carries meaning. Mixing per page is normal. And
+      before sending 30 pages at all, ask whether retrieval (phase 3) can
+      find the two pages that matter.
+  - prompt: "Your transcript of five tickets has a word error rate of 0.06, which sounds fine. Why might the feature built on it still fail, and what would you measure as well?"
+    answer_key: >-
+      Word error rate counts every word the same. It is substitutions plus
+      deletions plus insertions, divided by the number of words in the
+      reference, so 0.06 on 89 words is about five word errors. Whether that
+      is fine depends entirely on which five. If they are "a" for "the", the
+      downstream triage is unaffected. If one of them is the order number -
+      QH-63556 heard as "QH 63566", or split into several words - then the
+      one token the support system needed is wrong, and the ticket cannot be
+      matched to an order. Identifiers, amounts, names and negations carry
+      far more weight than their share of the word count, and they are
+      exactly what speech recognition finds hard, because nothing in the
+      surrounding language predicts them. So measure the thing the feature
+      uses. Extract order id and refund amount from the transcript and score
+      those against gold, as exact matches, just as you did for the invoice
+      fields. Report WER too, but after stating the normalisation - case,
+      punctuation, how numbers are written - because "20 days" against
+      "twenty days" is two errors or none depending on that choice. Also
+      note that WER can exceed 1 when the transcript inserts a lot, and that
+      a clean synthetic voice flatters every system; test with real
+      recordings, accents and background noise before trusting the number.
+reflection_prompt: "Which surprised you more: how little the model needed to read an invoice correctly, or how confidently it answered when it could not? What would that change about how you deploy it?"
+struggle_signals:
+  - "learner eyeballs a few extractions instead of grading all 120 fields"
+  - "learner reports accuracy at one resolution only, or never reads the token usage"
+  - "learner counts a confident wrong value and a null as the same kind of failure"
+  - "learner reports word error rate without checking whether identifiers survived"
+  - "learner sends whole PDFs as images without checking for a text layer"
+---
+
+## Why this node exists
+
+A great deal of real input is not text. It is a photo of a receipt, a scanned
+form, a PDF with a table in it, a chart, a voicemail. Models that accept these
+directly have made a whole category of work - which used to need a separate
+OCR or speech pipeline - into an API call.
+
+Two things catch people out. The first is cost: an image is billed as tokens,
+often a lot of them, and the number depends on a resolution you may not have
+chosen deliberately. The second is evaluation: because the demo is so
+impressive, people skip it. Extraction from an image is still extraction. It
+has gold labels and a field-level score, and it deserves the same harness as
+everything else you have built.
+
+## How non-text input reaches a model
+
+**Images.** The image is cut into a grid of patches and each patch becomes
+tokens in the context window. More pixels, more patches, more tokens - roughly
+in proportion to width times height, up to a cap above which the provider
+resizes the image for you. The exact rule is provider-specific. Read your
+provider's page once, then trust the `usage` block over the documentation.
+
+A request with an image is the request you already know, with `content` as a
+list of parts instead of one string:
+
+```json
+{
+  "role": "user",
+  "content": [
+    { "type": "text", "text": "Extract the fields below as JSON..." },
+    { "type": "image", "media_type": "image/png", "data": "<base64 bytes>" }
+  ]
+}
+```
+
+The key names differ between providers; the shape does not.
+
+**PDFs.** A PDF holds a text layer, page images, or both. You can extract the
+text and send it as text, or render pages and send them as images. Question 3
+works through the choice.
+
+**Audio.** Two routes. Run a speech-to-text model first and send the transcript
+to a text model; that is cheap, and the transcript is something you can read,
+log and evaluate. Or send audio to a model that accepts it natively, which
+keeps tone and timing and costs more. Start with the first.
+
+One warning that node 6.3 (Security: prompt injection and data leakage) returns
+to: text inside an image is input. A scanned form can carry instructions just
+as a ticket can.
+
+## The session
+
+There is no image fixture, on purpose. You will generate the documents from
+[`orders.csv`](/datasets/ai/orders.csv), which means you hold the gold labels
+exactly.
+
+### 1. Build the labelled set
+
+Take the first 20 rows, QH-70000 to QH-70019. For each, render a simple invoice
+image with an imaging library such as Pillow: a header, then lines for order
+id, customer id, SKU, quantity, unit price and order date, in a normal font.
+Something like 1,600 by 1,000 pixels.
+
+Then make a low-resolution copy of each at a quarter of the width and height.
+Open one. You should find it uncomfortable to read. If it is still easy, make
+the font smaller and render again.
+
+Gold: 20 documents, 6 fields each, 120 fields.
+
+### 2. Extract with a schema
+
+One call per image. Ask for the six fields as structured output (node 1.3),
+every field nullable, with an instruction to return null for anything not
+clearly legible. Use a mid tier; you can rerun on others later.
+
+### 3. Grade field by field
+
+Normalise before comparing: strip whitespace, compare numbers as numbers and
+dates as dates. Then, at each resolution, compute:
+
+- field-level accuracy, out of 120
+- accuracy per field, out of 20
+- document-level accuracy: all six right, out of 20
+- for wrong fields: was it a wrong value or a null?
+
+Document-level accuracy is the one a business cares about and it is always the
+lowest. If each field is right 97% of the time independently, a six-field
+document is fully right about 83% of the time.
+
+### 4. Read the tokens
+
+From `usage`, mean input tokens per document at each resolution. Subtract the
+text prompt's tokens if you want the image alone. Compare the ratio with 16,
+the ratio of pixels. It will often not be 16: providers resize large images
+and have minimum costs. That gap is worth knowing about your provider.
+
+### 5. A chart
+
+Plot the count of all 400 orders by status as a bar chart with a labelled
+y-axis and no numbers on the bars. Ask the model for the five values. The gold
+values are 173, 67, 64, 54 and 42. Record the largest absolute error at each
+resolution.
+
+Reading a value off an axis is estimation, not reading. Expect answers that are
+close and not exact, and decide in advance what tolerance you would accept.
+
+### 6. Audio
+
+Produce speech for tickets T-0002 to T-0006: your operating system's
+text-to-speech, or your own voice. Transcribe with any speech-to-text model,
+hosted or open-weight. Compute word error rate against the 89 words of
+reference text, and check the two order numbers separately.
+
+Word error rate is the edit distance between the two word sequences divided by
+the reference length:
+
+```
+WER = (substitutions + deletions + insertions) / words in reference
+```
+
+State your normalisation. Lowercasing and stripping punctuation is usual; what
+you do about "20" against "twenty" changes the number.
+
+## Extraction is still extraction
+
+Everything from phase 2 applies unchanged. A golden set with labels you trust.
+Code graders for fields with exact answers. A harness that runs from one
+command, so that changing resolution, model or prompt gives you a new row
+rather than a new impression.
+
+Two additions are specific to this kind of input.
+
+**Score abstention separately.** A null and a wrong value are different
+failures with different costs. Question 2.
+
+**Cross-check in code.** Documents are redundant: totals, check digits, dates
+that must be in order. Each is a free grader that runs in production, not just
+in the eval.
+
+## Common walls
+
+**The request is rejected or very slow.** The image is too large in bytes.
+Resize before encoding; a phone photo is far bigger than any model needs.
+
+**Token counts are identical at both resolutions.** Your provider is probably
+scaling both to the same internal size, or billing a flat rate per image. Try
+a larger gap between the two, and read the documentation for the resize rule.
+
+**Both resolutions score 120 out of 120.** Your low resolution is still easy.
+Shrink it until you see errors; the point is to find where the edge is.
+
+**Dates and numbers fail on formatting.** `2026-08-13` against `13 Aug 2026`
+is a grader problem. Normalise, or ask for ISO dates in the schema.
+
+**The order number comes back as several words.** Speech models write what
+they hear. Post-process identifiers in code, with a pattern, and validate
+against the orders table.
+
+**A rotated or skewed scan fails badly.** Straighten it in preprocessing.
+Fixing the input is cheaper than a larger model.
+
+## Before you move on
+
+You can now price and grade inputs that are not text. Node 5.5 (Caching and
+batch) finishes the phase by cutting the cost of repeated work - which matters
+here in particular, since document jobs are large, repetitive and rarely
+urgent.

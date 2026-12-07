@@ -1,0 +1,343 @@
+---
+kind: "phase"
+phase: 3
+title: "Phase 3 exam: Retrieval and RAG"
+time_limit_minutes: 45
+pass_mark: 70
+cooldown_hours: 12
+questions:
+  - id: "cosine-similarity-by-hand"
+    covers: "ai-3.1"
+    variants:
+      - prompt: >-
+          Two texts were embedded into 3-dimensional vectors: a = [1, 2, 2]
+          and b = [2, 1, 2]. Compute the cosine similarity of a and b (the
+          dot product divided by the product of the two vector lengths). Give
+          your answer to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.889, tolerance: 0.0005 }
+        explanation: >-
+          Dot product: 1*2 + 2*1 + 2*2 = 8. Length of a: sqrt(1 + 4 + 4) = 3.
+          Length of b: sqrt(4 + 1 + 4) = 3. Cosine = 8 / (3 * 3) = 0.88889,
+          which rounds to 0.889.
+      - prompt: >-
+          Two texts were embedded into 3-dimensional vectors: a = [2, 3, 6]
+          and b = [6, 2, 3]. Compute the cosine similarity of a and b (the
+          dot product divided by the product of the two vector lengths). Give
+          your answer to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.735, tolerance: 0.0005 }
+        explanation: >-
+          Dot product: 2*6 + 3*2 + 6*3 = 36. Length of a: sqrt(4 + 9 + 36) =
+          7. Length of b: sqrt(36 + 4 + 9) = 7. Cosine = 36 / (7 * 7) =
+          0.73469, which rounds to 0.735.
+
+  - id: "recall-at-5-with-several-gold"
+    covers: "ai-3.1"
+    variants:
+      - prompt: |
+          You labelled 6 queries. Each query has exactly 3 relevant (gold) passages. The table gives, for each query, how many of its 3 gold passages appear in the retriever's top 5.
+
+          query:              1   2   3   4   5   6
+          gold in the top 5:  2   0   3   1   1   2
+
+          Compute recall@5: the share of a query's gold passages found in the top 5, averaged over the 6 queries. Give your answer as a fraction between 0 and 1, to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.5, tolerance: 0.0005 }
+        explanation: >-
+          Per-query recall is the count divided by 3: 0.667, 0, 1, 0.333,
+          0.333, 0.667. The mean is (2 + 0 + 3 + 1 + 1 + 2) / (6 * 3) = 9 /
+          18 = 0.500. Note that 5 of the 6 queries have at least one gold
+          passage in the top 5, a hit rate of 0.833; that is a different
+          metric and not the one asked for.
+      - prompt: |
+          You labelled 8 queries. Each query has exactly 3 relevant (gold) passages. The table gives, for each query, how many of its 3 gold passages appear in the retriever's top 5.
+
+          query:              1   2   3   4   5   6   7   8
+          gold in the top 5:  1   1   0   2   3   1   0   2
+
+          Compute recall@5: the share of a query's gold passages found in the top 5, averaged over the 8 queries. Give your answer as a fraction between 0 and 1, to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.417, tolerance: 0.0005 }
+        explanation: >-
+          Every query has 3 gold passages, so the mean of the per-query
+          fractions is the total found over the total gold: (1 + 1 + 0 + 2 +
+          3 + 1 + 0 + 2) / (8 * 3) = 10 / 24 = 0.41667, which rounds to
+          0.417. The hit rate, 6 of 8 queries with at least one gold passage,
+          would be 0.75; that is a different metric and not the one asked
+          for.
+
+  - id: "fixed-size-chunk-count"
+    covers: "ai-3.2"
+    variants:
+      - prompt: >-
+          A document is 1,000 words long. You split it into fixed-size chunks
+          of 200 words with an overlap of 50 words, so each chunk starts 150
+          words after the previous one. The first chunk starts at word 0, and
+          the last chunk is the first one that reaches the end of the
+          document (it may be shorter than 200 words). How many chunks are
+          produced? Enter a whole number.
+        answer: { type: "number", value: 7, tolerance: 0 }
+        explanation: >-
+          Chunks start at words 0, 150, 300, 450, 600, 750 and 900. The chunk
+          starting at 750 ends at word 950, short of the end, so one more is
+          needed; the chunk starting at 900 reaches word 1,000 and is the
+          last. That is 7 chunks, or ceil((1000 - 200) / 150) + 1 = 6 + 1.
+      - prompt: >-
+          A document is 2,300 words long. You split it into fixed-size chunks
+          of 300 words with an overlap of 60 words, so each chunk starts 240
+          words after the previous one. The first chunk starts at word 0, and
+          the last chunk is the first one that reaches the end of the
+          document (it may be shorter than 300 words). How many chunks are
+          produced? Enter a whole number.
+        answer: { type: "number", value: 10, tolerance: 0 }
+        explanation: >-
+          Chunks start at words 0, 240, 480, and so on. The chunk starting at
+          1,920 ends at word 2,220, short of the end, so one more is needed;
+          the chunk starting at 2,160 reaches word 2,300 and is the last.
+          Starts 0 through 2,160 in steps of 240 make 10 chunks, or
+          ceil((2300 - 300) / 240) + 1 = 9 + 1.
+
+  - id: "rrf-top-result"
+    covers: "ai-3.3"
+    variants:
+      - prompt: |
+          Two retrievers each return a ranked list of passage ids for the same query, best first.
+
+          vector search:   A, B, C, D
+          keyword search:  E, B, F, A
+
+          Fuse them with reciprocal rank fusion: each passage scores the sum of 1 / (60 + rank) over the lists it appears in, with rank starting at 1. A passage missing from a list gets nothing from that list. Which passage has the highest fused score? Enter its letter.
+        answer: { type: "text", accept: ["B", "passage B"] }
+        explanation: >-
+          B is second in both lists: 1/62 + 1/62 = 0.03226. A is first and
+          fourth: 1/61 + 1/64 = 0.03202. E is first in one list only: 1/61 =
+          0.01639. B wins, although it is top of neither list, because two
+          high placements beat one win and one lower placement.
+      - prompt: |
+          Two retrievers each return a ranked list of passage ids for the same query, best first.
+
+          vector search:   K, L, M, N, O
+          keyword search:  M, P, L, Q, K
+
+          Fuse them with reciprocal rank fusion: each passage scores the sum of 1 / (60 + rank) over the lists it appears in, with rank starting at 1. A passage missing from a list gets nothing from that list. Which passage has the highest fused score? Enter its letter.
+        answer: { type: "text", accept: ["M", "passage M"] }
+        explanation: >-
+          M is third and first: 1/63 + 1/61 = 0.03227. L is second and third:
+          1/62 + 1/63 = 0.03200. K is first and fifth: 1/61 + 1/65 = 0.03178.
+          M has the highest fused score, narrowly ahead of L, so the working
+          has to be done rather than guessed.
+
+  - id: "approximate-index-recall"
+    covers: "ai-3.3"
+    variants:
+      - prompt: |
+          You moved your vectors from an exact NumPy search into a vector store that uses an approximate index. For 5 test queries you compare the store's top 10 ids with the exact top 10. The table gives how many of the exact top 10 the store also returned.
+
+          query:                       1    2   3   4    5
+          exact top 10 also in store:  10   8   9   10   7
+
+          What is the store's recall against exact search, pooled over the 5 queries? Give your answer as a fraction between 0 and 1, to 2 decimal places; enter just the number.
+        answer: { type: "number", value: 0.88, tolerance: 0.005 }
+        explanation: >-
+          The store returned 10 + 8 + 9 + 10 + 7 = 44 of the 5 * 10 = 50 true
+          nearest neighbours. 44 / 50 = 0.88. An approximate index trades a
+          little recall for speed, and this is how the trade is measured.
+      - prompt: |
+          You moved your vectors from an exact NumPy search into a vector store that uses an approximate index. For 4 test queries you compare the store's top 20 ids with the exact top 20. The table gives how many of the exact top 20 the store also returned.
+
+          query:                       1    2    3    4
+          exact top 20 also in store:  20   18   17   19
+
+          What is the store's recall against exact search, pooled over the 4 queries? Give your answer as a fraction between 0 and 1, to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.925, tolerance: 0.0005 }
+        explanation: >-
+          The store returned 20 + 18 + 17 + 19 = 74 of the 4 * 20 = 80 true
+          nearest neighbours. 74 / 80 = 0.925. An approximate index trades a
+          little recall for speed, and this is how the trade is measured.
+
+  - id: "mrr-gain-from-reranking"
+    covers: "ai-3.4"
+    variants:
+      - prompt: |
+          For 8 queries, the table gives the rank of the first relevant passage before and after adding a reranker. "none" means no relevant passage was in the list, which contributes 0.
+
+          query:   1   2   3   4      5   6   7   8
+          before:  2   5   1   none   3   4   1   10
+          after:   1   1   1   none   1   2   1   2
+
+          MRR is the mean over queries of 1 / rank of the first relevant passage. By how much did MRR rise (MRR after minus MRR before)? Give your answer to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.327, tolerance: 0.0005 }
+        explanation: >-
+          Before: (0.5 + 0.2 + 1 + 0 + 0.3333 + 0.25 + 1 + 0.1) / 8 = 3.3833
+          / 8 = 0.42292. After: (1 + 1 + 1 + 0 + 1 + 0.5 + 1 + 0.5) / 8 = 6 /
+          8 = 0.75. The rise is 0.75 - 0.42292 = 0.32708, which rounds to
+          0.327. Query 4 stays at 0: a reranker cannot rank a passage the
+          first stage never returned.
+      - prompt: |
+          For 10 queries, the table gives the rank of the first relevant passage before and after adding a reranker. "none" means no relevant passage was in the list, which contributes 0.
+
+          query:   1   2   3      4   5   6   7   8      9   10
+          before:  4   1   none   2   8   5   2   none   1   3
+          after:   1   1   none   1   2   1   1   none   1   1
+
+          MRR is the mean over queries of 1 / rank of the first relevant passage. By how much did MRR rise (MRR after minus MRR before)? Give your answer to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.359, tolerance: 0.0005 }
+        explanation: >-
+          Before: (0.25 + 1 + 0 + 0.5 + 0.125 + 0.2 + 0.5 + 0 + 1 + 0.3333) /
+          10 = 3.9083 / 10 = 0.39083. After: (1 + 1 + 0 + 1 + 0.5 + 1 + 1 + 0
+          + 1 + 1) / 10 = 7.5 / 10 = 0.75. The rise is 0.75 - 0.39083 =
+          0.35917, which rounds to 0.359. Queries 3 and 8 stay at 0: a
+          reranker cannot rank a passage the first stage never returned.
+
+  - id: "reranker-recall-ceiling"
+    covers: "ai-3.4"
+    variants:
+      - prompt: >-
+          An eval set has 20 queries, each with exactly 3 gold passages. The
+          first-stage retriever returns 20 candidates per query. For 8
+          queries its 20 candidates contain all 3 gold passages; for 9
+          queries they contain 2; for 3 queries they contain 1. A reranker
+          then reorders each list of 20 candidates and you keep the top 5.
+          What is the highest recall@5 (share of gold passages in the top 5,
+          averaged over queries) that any reranker could reach? Give your
+          answer as a fraction between 0 and 1, to 2 decimal places; enter
+          just the number.
+        answer: { type: "number", value: 0.75, tolerance: 0.005 }
+        explanation: >-
+          A reranker only reorders what it is given, and a perfect one puts
+          every gold candidate in the top 5, which has room for all 3. So the
+          ceiling is the first stage's recall at depth 20: (8*3 + 9*2 + 3*1)
+          / (20 * 3) = 45 / 60 = 0.75.
+      - prompt: >-
+          An eval set has 25 queries, each with exactly 2 gold passages. The
+          first-stage retriever returns 30 candidates per query. For 14
+          queries its 30 candidates contain both gold passages; for 8 queries
+          they contain 1; for 3 queries they contain none. A reranker then
+          reorders each list of 30 candidates and you keep the top 5. What is
+          the highest recall@5 (share of gold passages in the top 5, averaged
+          over queries) that any reranker could reach? Give your answer as a
+          fraction between 0 and 1, to 2 decimal places; enter just the
+          number.
+        answer: { type: "number", value: 0.72, tolerance: 0.005 }
+        explanation: >-
+          A reranker only reorders what it is given, and a perfect one puts
+          every gold candidate in the top 5, which has room for both. So the
+          ceiling is the first stage's recall at depth 30: (14*2 + 8*1 + 3*0)
+          / (25 * 2) = 36 / 50 = 0.72.
+
+  - id: "grounded-answers-and-refusals"
+    covers: "ai-3.5"
+    variants:
+      - prompt: >-
+          A RAG system is run on 60 questions: 48 that the documents can
+          answer and 12 that they cannot. On the 48 answerable questions it
+          declines 4 and answers 44; 37 of those answers are correct, and 33
+          of the correct answers cite a passage that actually contains the
+          claim. On the 12 unanswerable questions it declines 9 and answers
+          3. A response counts as good only if it is a correct answer with a
+          supporting citation, or a refusal of an unanswerable question. What
+          share of all 60 responses are good? Give your answer as a fraction
+          between 0 and 1, to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.7, tolerance: 0.0005 }
+        explanation: >-
+          Good responses are the 33 correct and supported answers plus the 9
+          correct refusals: 42. The 4 correct but unsupported answers do not
+          count, and neither do the 4 refusals of answerable questions. 42 /
+          60 = 0.700.
+      - prompt: >-
+          A RAG system is run on 80 questions: 64 that the documents can
+          answer and 16 that they cannot. On the 64 answerable questions it
+          declines 6 and answers 58; 51 of those answers are correct, and 47
+          of the correct answers cite a passage that actually contains the
+          claim. On the 16 unanswerable questions it declines 11 and answers
+          5. A response counts as good only if it is a correct answer with a
+          supporting citation, or a refusal of an unanswerable question. What
+          share of all 80 responses are good? Give your answer as a fraction
+          between 0 and 1, to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.725, tolerance: 0.0005 }
+        explanation: >-
+          Good responses are the 47 correct and supported answers plus the 11
+          correct refusals: 58. The 4 correct but unsupported answers do not
+          count, and neither do the 6 refusals of answerable questions. 58 /
+          80 = 0.725.
+
+  - id: "expected-end-to-end-accuracy"
+    covers: "ai-3.6"
+    variants:
+      - prompt: >-
+          You evaluate a RAG pipeline in two parts. Retrieval puts a passage
+          containing the answer into the context for 82% of questions. When
+          the right passage is forced into the context, the model answers
+          correctly 90% of the time. Assume the model is never correct when
+          the passage is missing, and that the 90% holds whenever the passage
+          is present. What end-to-end accuracy do you expect? Give your
+          answer as a fraction between 0 and 1, to 3 decimal places; enter
+          just the number.
+        answer: { type: "number", value: 0.738, tolerance: 0.0005 }
+        explanation: >-
+          The pipeline is right only when retrieval succeeds and generation
+          then succeeds: 0.82 * 0.90 = 0.738. Perfect retrieval would raise
+          it to 0.90 and perfect generation only to 0.82, so retrieval is the
+          stage to work on first.
+      - prompt: >-
+          You evaluate a RAG pipeline in two parts. Retrieval puts a passage
+          containing the answer into the context for 76% of questions. When
+          the right passage is forced into the context, the model answers
+          correctly 95% of the time. Assume the model is never correct when
+          the passage is missing, and that the 95% holds whenever the passage
+          is present. What end-to-end accuracy do you expect? Give your
+          answer as a fraction between 0 and 1, to 3 decimal places; enter
+          just the number.
+        answer: { type: "number", value: 0.722, tolerance: 0.0005 }
+        explanation: >-
+          The pipeline is right only when retrieval succeeds and generation
+          then succeeds: 0.76 * 0.95 = 0.722. Perfect retrieval would raise
+          it to 0.95 and perfect generation only to 0.76, so retrieval is the
+          stage to work on first.
+
+  - id: "failure-bucket-count"
+    covers: "ai-3.6"
+    variants:
+      - prompt: |
+          A RAG pipeline retrieves 50 candidates, reranks them, and puts the top 5 in the prompt. It got 10 answerable questions wrong. For each failure the table says whether the gold passage was among the 50 candidates, and whether it was in the top 5 that reached the prompt.
+
+          failure:        1    2    3    4    5    6    7    8    9    10
+          in candidates:  yes  no   yes  yes  yes  no   yes  yes  yes  yes
+          in the top 5:   no   no   yes  no   yes  no   no   yes  no   yes
+
+          An "ordering" failure is one where the gold passage was among the candidates but did not reach the top 5. How many of the 10 failures are ordering failures? Enter a whole number.
+        answer: { type: "number", value: 4, tolerance: 0 }
+        explanation: >-
+          Failures 1, 4, 7 and 9 have the gold passage in the candidates but
+          not in the top 5: 4 ordering failures, which a better reranker
+          could fix. Failures 2 and 6 never retrieved it (first-stage recall),
+          and failures 3, 5, 8 and 10 had it in the prompt, so those four are
+          generation failures.
+      - prompt: |
+          A RAG pipeline retrieves 50 candidates, reranks them, and puts the top 5 in the prompt. It got 12 answerable questions wrong. For each failure the table says whether the gold passage was among the 50 candidates, and whether it was in the top 5 that reached the prompt.
+
+          failure:        1    2    3    4    5    6    7    8    9    10   11   12
+          in candidates:  yes  yes  no   yes  no   yes  yes  no   yes  yes  yes  no
+          in the top 5:   yes  no   no   yes  no   yes  no   no   yes  yes  no   no
+
+          An "ordering" failure is one where the gold passage was among the candidates but did not reach the top 5. How many of the 12 failures are ordering failures? Enter a whole number.
+        answer: { type: "number", value: 3, tolerance: 0 }
+        explanation: >-
+          Failures 2, 7 and 11 have the gold passage in the candidates but
+          not in the top 5: 3 ordering failures, which a better reranker
+          could fix. Failures 3, 5, 8 and 12 never retrieved it (first-stage
+          recall), and failures 1, 4, 6, 9 and 10 had it in the prompt, so
+          those five are generation failures.
+---
+
+## What this covers
+
+One exam for the whole of phase 3. Every node has at least one question:
+
+- **3.1 Embeddings and similarity** - cosine similarity by hand, and recall@5 when a query has several gold passages
+- **3.2 Chunking** - how many chunks a size and an overlap produce
+- **3.3 Vector stores and hybrid search** - reciprocal rank fusion of two rankings, and an approximate index measured against exact search
+- **3.4 Reranking** - the MRR a reranker adds, and the ceiling the first stage puts on it
+- **3.5 RAG end to end, with citations** - counting answers that are correct, supported and properly declined
+- **3.6 Evaluating RAG: retrieval or generation?** - predicting end-to-end accuracy from the two stages, and sorting failures into buckets
+
+## How to prepare
+
+This is an open-tool exam. Use Python, a notebook or a calculator freely; nothing needs to be memorised. Every number you need is in the prompt, and every answer is a number you compute or a single letter. Read each prompt for whether it wants a fraction between 0 and 1 and how many decimal places. Ranks start at 1 everywhere. If you do not pass, the questions use different numbers on a retake, so go back to the fixture exercises in the nodes you missed: each of these calculations is one you already did on `retrieval.json` or the handbook.

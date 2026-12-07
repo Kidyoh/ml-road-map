@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { localNodeId } from "@/lib/roadmaps";
 
 /**
  * What you see on a node nobody has written yet.
@@ -31,7 +32,7 @@ export function PlannedNode({
         </CardHeader>
         <CardContent className="flex flex-col gap-4 text-sm leading-relaxed">
           <p className="max-w-prose">
-            Node {id} is planned but has no session, checklist or questions yet.
+            Node {localNodeId(id)} is planned but has no session, checklist or questions yet.
             Its place in the graph is real &mdash; what it teaches and what it
             depends on are settled &mdash; but the content is still to come.
           </p>
@@ -52,7 +53,7 @@ export function PlannedNode({
             {prereqTitles.map((p) => (
               <li key={p.id} className="flex items-center gap-3 border-t pt-2">
                 <Badge variant="outline" className="font-mono text-xs">
-                  {p.id}
+                  {localNodeId(p.id)}
                 </Badge>
                 {p.written ? (
                   <Link

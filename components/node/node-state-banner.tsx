@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import type { Graph, NodeSummary } from "@/lib/progress";
+import { localNodeId } from "@/lib/roadmaps";
 
 /**
  * Says where this node sits for this learner, and - when it is locked - exactly
@@ -53,7 +54,7 @@ export function NodeStateBanner({
             <span key={b.id}>
               {i > 0 ? ", " : ""}
               <Link href={`/node/${b.slug}`} className="underline">
-                {b.id} {b.title}
+                {localNodeId(b.id)} {b.title}
               </Link>
               {b.status === "planned" ? " (unwritten)" : ""}
             </span>

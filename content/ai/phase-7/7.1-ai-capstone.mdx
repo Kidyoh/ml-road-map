@@ -1,0 +1,223 @@
+---
+id: "ai-7.1"
+phase: 7
+order_index: 1
+title: "Capstone: ship an AI feature"
+slug: "ai-capstone"
+prereqs: ["ai-6.6"]
+status: "published"
+goal: "You have shipped an LLM-powered feature for a real user problem, with an eval suite, traces and a cost budget, and another person has reviewed it."
+resources:
+  primary:
+    name: "Anthropic — Building effective agents"
+    url: "https://www.anthropic.com/engineering/building-effective-agents"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "Hamel Husain — Your AI product needs evals"
+    url: "https://hamel.dev/blog/posts/evals/"
+    type: "article"
+    cost: "free"
+session:
+  brief: "Choose a problem nobody assigned you, for a user you can name. Build the smallest LLM feature that solves it, write the golden set before the prompt, set a pass threshold and a cost budget before you measure, deploy it, trace it, attack it, and write the README. Then have another person review it against this checklist — the peer review is required, not optional."
+  difficulty: "hard"
+checklist:
+  - "My README names one specific user and the decision or task the feature changes for them, in two sentences or fewer"
+  - "My golden set has at least 50 items, every expected output was written or checked by a human, and at least 10 of them are cases I expected the system to fail"
+  - "I committed the golden set and a pass threshold before the first full eval run, and the git history shows that order"
+  - "My README states the eval score against that threshold as two numbers, and the score of a baseline that uses no model or the simplest possible prompt"
+  - "Every grader is either code or a model judge whose agreement with my own labels I measured on at least 30 outputs, and I state that agreement rate"
+  - "The eval suite runs from one command and fails the build when the score drops below the threshold — I broke the prompt on purpose and recorded the failing run"
+  - "The feature is deployed at a URL another person can use, and the README has a working request example"
+  - "Every request produces a trace with token counts, and from the traces I computed cost per request at p50 and p95 and compared both with the budget I set beforehand"
+  - "I ran at least 20 prompt-injection attempts against the deployed feature and recorded how many succeeded and what a successful one could reach"
+  - "My README states at least one thing the feature does badly, and one situation in which it should not be used"
+  - "Another person has reviewed this against the checklist and their written feedback exists"
+  - "I addressed or explicitly declined every point in that review, in writing"
+questions:
+  - prompt: "State your baseline score, your final score, your threshold and your cost per request. Then answer honestly: did this need a language model?"
+    answer_key: >-
+      The honest answer is sometimes no, and saying so is the roadmap working
+      rather than the project failing. What makes the answer meaningful is that
+      all four numbers exist. Without the baseline — a regular expression, a
+      keyword rule, a lookup table, or the laziest one-line prompt — there is
+      nothing to say the engineering bought; without a threshold fixed in
+      advance, any score can be declared good enough afterwards; and without
+      cost per request, a feature that works can still be one nobody can afford
+      to run. If the baseline is within a few points of the final system, the
+      correct conclusion is that the problem is simpler than it looked, and a
+      rule that costs nothing and never hallucinates should ship instead. If
+      the gap is large, say what it is in items, not percentages: "the model
+      gets 41 of 50 and the rule gets 19" is a sentence a reviewer can check.
+      Either way the cost number belongs next to the quality number, because
+      the decision is always about both.
+  - prompt: "Pick the three worst failures from your final eval run. For each, say whether the cause was the prompt, the retrieval, the tools, the model, or the golden set itself."
+    answer_key: >-
+      This is node 2.5 and node 3.6 applied to your own system, and the answer
+      must come from reading traces rather than from guessing. For each failure
+      the trace says what the model was actually given: if the needed fact was
+      never in the context, the failure is retrieval or a missing tool, and no
+      prompt change will fix it. If the fact was there and the answer ignored
+      or contradicted it, the failure is generation — the prompt, or the model
+      being too small for the task. If the tool call had the wrong arguments,
+      look at the tool description before blaming the model. And some share of
+      failures always turn out to be the golden set: an expected output that is
+      wrong, ambiguous, or stricter than a reasonable user would be. Those are
+      fixed by correcting the item, and it is worth saying how many there were,
+      because an eval set with ten percent label errors caps how much any
+      measured improvement can mean. A good answer assigns each failure to
+      exactly one cause and names the single change that would address the
+      largest group.
+  - prompt: "Describe the most damaging thing a successful prompt injection could do to your deployed feature, and what limits it."
+    answer_key: >-
+      The answer should be about capability, not about wording. A model that
+      reads untrusted text can be steered by it, and no instruction in the
+      system prompt reliably prevents that, so the useful question is what the
+      model is able to do once steered. List what the feature can reach: which
+      tools it can call, whether any of them write, send or delete, whose data
+      is in its context, and where its output goes — a rendered link or image
+      is an exfiltration channel. The worst case is the most privileged action
+      reachable from the least trusted input. What limits it are the controls
+      from nodes 4.5 and 6.3: read-only tools by default, argument validation,
+      a human approval step before anything irreversible, per-user data
+      scoping enforced in code rather than in the prompt, and output handling
+      that does not follow links or execute content. If the honest answer is
+      "it could email a customer's data to an attacker", the feature is not
+      ready, and the fix is to remove the capability, not to add a sentence
+      asking the model to be careful.
+  - prompt: "What would you change first if usage grew a hundredfold? Be specific about what breaks and what does not."
+    answer_key: >-
+      Start from the traces, not from intuition. At a hundred times the volume
+      the first things to break are usually rate limits and cost, not quality:
+      compute the projected monthly spend from cost per request and say whether
+      the budget survives. The cheapest levers come from node 5.5 and node 5.1 —
+      a cacheable prompt prefix, a response cache for repeated questions, batch
+      processing for anything not interactive, and routing the easy majority of
+      requests to a smaller model with the eval suite confirming the score
+      holds. What does not change is the eval suite and the golden set, which
+      is exactly why they were built first: every one of those optimisations is
+      a change that could silently lower quality, and the harness is what makes
+      them safe to try. Latency tails also matter more at scale, so timeouts,
+      cancellation and backoff from node 6.1 stop being optional. A weak answer
+      says "use a bigger model" or "add more servers"; a strong one names the
+      feature that dominates spend in the traces and the specific change that
+      halves it.
+reflection_prompt: "Look back at node 0.1, where you read one response object field by field. What can you build and defend now that you could not then — and what do you now know you cannot yet do?"
+struggle_signals:
+  - "learner writes the prompt before the golden set"
+  - "learner sets the threshold after seeing the score"
+  - "learner has no baseline"
+  - "learner reports quality without cost"
+  - "learner skips the peer review or the injection attempts"
+---
+
+## Why this node exists
+
+Everything before this was a session someone else designed: a fixture with known
+answers, a checkpoint with a number in it. That is the right way to learn a
+technique and the wrong way to find out whether you can build something.
+
+The capstone removes the scaffolding. Nobody gives you the problem, the data or
+the threshold. What stays is the method, and the method is the point: **decide
+what good means before you look, measure it the same way every time, and know
+what it costs.**
+
+## What is required
+
+### 1. A real user and a real problem
+
+Not "a chatbot for documents". A person you can name, a task they do today, and
+what changes for them. Two sentences. If you cannot write those two sentences,
+you do not have a project yet, and no amount of engineering will produce one.
+
+Good capstones are small. One feature, done properly, beats a platform.
+
+### 2. The golden set, first
+
+At least 50 items with human-written or human-checked expected outputs, and at
+least 10 that you expect to fail — the awkward, adversarial and ambiguous cases
+from node 2.1 (A golden set). Commit it before the first full eval run. The git
+history is the evidence that you did not fit the test to the system.
+
+### 3. A threshold and a budget, before measuring
+
+Write down the score that counts as shippable and the cost per request you can
+afford. Both go in the README with the date. Setting them afterwards is how
+every score becomes "good enough".
+
+### 4. A baseline
+
+The simplest thing that could possibly work: a keyword rule, a regular
+expression, a one-line prompt. Record its score on the same golden set. Question
+1 asks you to be honest about the gap.
+
+### 5. The system
+
+Use whatever the problem needs from phases 1 to 5 — structured output, retrieval,
+tools, a router — and nothing it does not. Node 4.6 (Workflows, agents and when
+to split work) applies: reach for an agent only when a fixed workflow has
+measurably failed.
+
+### 6. The harness
+
+One command runs the evals. A score below the threshold fails the build. Break
+the prompt on purpose and keep the failing run as evidence that the harness can
+actually say no.
+
+### 7. Deployed, traced, budgeted
+
+A URL someone else can use. Every request traced with token counts, as in node
+6.2 (Tracing and observability). Cost per request at p50 and p95, computed from
+the traces and compared with the budget from step 3.
+
+### 8. Attacked
+
+At least 20 injection attempts through every input the feature reads. Record how
+many succeeded and what a successful one could reach. Question 3 asks for the
+worst case.
+
+### 9. The README
+
+| Section | What it must contain |
+|---|---|
+| The user and the problem | Two sentences |
+| Baseline, score, threshold | Three numbers, same golden set |
+| Cost | Per request at p50 and p95, against the budget |
+| How to run the evals | One command |
+| Known failures | At least one thing it does badly |
+| Do not use this for | At least one situation |
+| Injection results | Attempts, successes, worst reachable action |
+
+### 10. Peer review
+
+Submit the project below. Another learner who has reached this node reviews it
+against the checklist, in writing. You address or explicitly decline every
+point, in writing. Then review someone else's.
+
+## Common walls
+
+**The project keeps growing.** Cut scope until the golden set fits in an
+afternoon of labelling. A narrow feature with a real eval is the assignment.
+
+**The score is high and you do not believe it.** Good instinct. Check for
+golden items that leaked into few-shot examples, a judge that passes everything
+(node 2.3), and a set with no hard cases.
+
+**The score is low and the prompt will not fix it.** Read ten traces. It is
+usually retrieval or a missing tool, and occasionally the golden set is wrong.
+
+**It costs more than the budget.** Find the feature or the prompt prefix that
+dominates spend before changing models. Node 6.4 (Cost control) is the method.
+
+**Nobody is available to review.** The review is required. Post the submission
+and review someone else's while you wait.
+
+## Before you move on
+
+There is no next node. Passing this, with the final exam, completes the AI
+Engineering roadmap and earns the certificate.
+
+What you have is not a list of techniques, which will be out of date within a
+year. It is a habit: write down what good means, measure it, know the cost, and
+let the numbers argue. Models will change underneath that habit and it will keep
+working.

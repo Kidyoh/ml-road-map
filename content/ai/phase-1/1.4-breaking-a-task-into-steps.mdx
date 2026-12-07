@@ -1,0 +1,301 @@
+---
+id: "ai-1.4"
+phase: 1
+order_index: 4
+title: "Breaking a task into steps"
+slug: breaking-a-task-into-steps
+prereqs: ["ai-1.2"]
+status: "published"
+goal: "Decide when to let a model reason before answering and when to split one prompt into a chain, and measure what each choice costs."
+resources:
+  primary:
+    name: "Anthropic - Building effective agents"
+    url: "https://www.anthropic.com/engineering/building-effective-agents"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "Wei et al. - Chain-of-Thought Prompting Elicits Reasoning in Large Language Models"
+    url: "https://arxiv.org/abs/2201.11903"
+    type: "article"
+    cost: "free"
+session:
+  brief: "Decide a refund action (auto_approve, escalate or no_refund) for 30 Quillhaven tickets that mention a dollar figure, three ways: one direct prompt, one prompt that reasons before it answers, and a two-call chain. Compare accuracy, mean tokens and mean latency on the same 30 items, then replace the second call with a line of code."
+  dataset: "/datasets/ai/tickets.jsonl"
+  difficulty: "medium"
+checklist:
+  - "My 30 items are the first 30 tickets, in file order, whose text contains a $ character: the first is T-0003 and the last is T-0154"
+  - "Deriving the answer from the label file with the 250 limit gives exactly 11 auto_approve, 8 escalate and 11 no_refund for those 30"
+  - "A no-model baseline that reads the $ figure and applies the 250 limit without asking whether a refund was requested scores 19 of 30, and I use 19 as the number every design has to beat"
+  - "I recorded accuracy out of 30 for the direct prompt, the reason-then-answer prompt and the two-call chain, all on the same model with the same settings"
+  - "I recorded mean total tokens per item for each design, counting input plus output and, for the chain, summing both calls"
+  - "I recorded mean latency per item for each design from my call log, and for the chain it is the sum of the two calls"
+  - "For the chain I scored the first call on its own against the labels (19 of the 30 tickets are refund requests) and recorded how many of the 30 it got fully right"
+  - "I replaced the chain's second call with a comparison in code and recorded its accuracy, tokens and latency as a fourth row"
+  - "I ran the reason-then-answer prompt with the answer field placed before the reasoning field and recorded whether accuracy fell back toward the direct prompt's"
+  - "For every item the reason-then-answer design got wrong, I wrote down whether the written reasoning contained the error or looked sound and was followed by a different answer"
+questions:
+  - prompt: "Give your table: accuracy, mean tokens and mean latency for the three designs. Which would you ship for this task, and what is the fourth row telling you?"
+    answer_key: >-
+      A typical table on a small model: the direct prompt lands somewhere
+      above the 19 of 30 baseline, losing items where a figure is mentioned
+      without a refund being asked for and occasionally comparing against 250
+      wrongly. Reason-then-answer gains several items, at two to five times
+      the output tokens and noticeably more latency, since output tokens are
+      generated one at a time and dominate response time. The chain matches
+      or beats it on accuracy and costs two calls: roughly double the input
+      tokens and the sum of two latencies. On a strong model all three may
+      score 28 to 30 and the only differences left are cost and time, which
+      is itself the answer for that model. The fourth row is the important
+      one. Once the first call has produced refund_requested and amount as
+      data, the rest of the task is an if statement. Code does that
+      comparison correctly every time, in microseconds, for nothing. So the
+      design to ship is one model call that extracts facts, validated against
+      a schema as in node 1.3, followed by code. The general rule: split a
+      task at the point where judgement ends and arithmetic or lookup begins,
+      and give the second half to a program.
+  - prompt: "Why does asking a model to reason before answering change the answer at all, and why did moving the answer field in front of the reasoning field undo it?"
+    answer_key: >-
+      A model writes one token at a time, and each token is chosen
+      conditional on everything already in the context, including what the
+      model itself has written so far. A direct answer must be produced in
+      one step from the ticket alone: the model has to recognise the request,
+      find the amount and compare it with the limit with no intermediate
+      text to lean on. When it writes the steps out first (the customer asks
+      for 324.17 back, 324.17 is above 250), those sentences become part of
+      the context, and the final token is conditioned on them. The written
+      steps act as working memory. Nothing mystical is added, only more
+      computation spent before committing. That explains the ordering
+      result. If the answer field comes first, the answer is generated before
+      any reasoning exists, so it is the direct answer again, and the
+      reasoning that follows is a justification composed after the fact. It
+      will usually sound convincing and will defend whichever answer was
+      already given. Two cautions follow. Field order in a schema is a design
+      decision. And written reasoning is evidence about the answer, not a
+      guaranteed account of how it was reached: a sound-looking explanation
+      followed by a different answer does happen, and you counted how often.
+  - prompt: "Your chain's first call is right on some fraction of items and the second on some fraction of those. Explain how chain accuracy relates to step accuracy, and what you gain from a chain that compensates for it."
+    answer_key: >-
+      If the second step can only be right when the first was, end-to-end
+      accuracy is the product of the two. A first call that is fully correct
+      on 27 of 30 items (0.90) followed by a second step that is right on 95
+      percent of correct inputs gives about 0.855, lower than either step.
+      With more steps it keeps multiplying, so five steps at 0.95 each give
+      0.77. That is the standing cost of a chain, together with added
+      latency and one more prompt to maintain. What you get back is
+      separability. Each step has a narrow job, so its prompt is short and
+      its output can be checked by itself: you scored the first call against
+      refund_amount in the labels without running the second. When the chain
+      is wrong you can see which step failed, which a single prompt never
+      tells you. Steps can use different models, the cheap one for extraction
+      and a larger one only where needed. And a step that turns out to be
+      deterministic can be replaced with code, at which point its accuracy
+      term becomes 1 and the product improves. A chain is worth it when
+      those gains outweigh the multiplication, and not otherwise.
+  - prompt: "Using the qh-medium prices (3 USD per million input tokens, 15 per million output), cost out a direct call of 400 input and 10 output tokens against a reasoning call of 430 input and 180 output tokens. What does the ratio tell you about where reasoning costs come from?"
+    answer_key: >-
+      Direct: 400 x 3 + 10 x 15 = 1,200 + 150 = 1,350 millionths of a
+      dollar, so 0.00135 USD per call. Reasoning: 430 x 3 + 180 x 15 = 1,290
+      + 2,700 = 3,990 millionths, so 0.00399 USD per call. The ratio is
+      3,990 / 1,350 = 2.96. The input side barely moved, from 1,200 to 1,290,
+      because the instruction to reason is one extra sentence. The output
+      side went from 150 to 2,700, a factor of 18, and it is now two thirds
+      of the bill where it used to be a ninth. Output tokens are priced at
+      five times input here, and reasoning is made of output tokens. The
+      same holds for latency: output is generated sequentially, so 180 tokens
+      take roughly eighteen times as long to produce as 10, on top of a
+      similar time to first token. Models with a built-in reasoning or
+      thinking mode behave the same way on the bill. The reasoning tokens
+      are charged as output even when the API does not show them to you, so
+      check the usage block from node 0.1 and not just the visible text.
+      Reasoning is bought with the most expensive and slowest tokens
+      there are, so it should be paid for only where the accuracy column
+      shows it is needed.
+reflection_prompt: "Which part of this task did you assume needed a model before you started, and which part turned out to be an if statement? Where else in what you have built is a model doing a job that code would do exactly?"
+struggle_signals:
+  - "learner compares designs on different items or different models"
+  - "learner reports accuracy for each design and no tokens or latency"
+  - "learner counts only the second call's tokens for the chain"
+  - "learner keeps the limit comparison inside a model call after measuring that code does it exactly"
+  - "learner treats the written reasoning as a faithful trace of how the answer was produced"
+---
+
+## Why this node exists
+
+So far every task has been one prompt, one answer. Some tasks are really
+several decisions stacked up, and a model asked to make all of them in a
+single token tends to drop one.
+
+There are two standard responses. Let the model **reason before it answers**,
+in the same call. Or **split the task into a chain** of calls, each with a
+narrow job, with your code in between. Both work. Both cost tokens and time,
+and both are routinely applied to problems that did not need them.
+
+The purpose of this session is to stop choosing between them by taste. You
+will build all three designs for one small task and fill in a table.
+
+## The task
+
+Quillhaven lets support auto-approve refunds up to a limit of **$250**. Above
+that, a person has to sign off. For each ticket, decide one of:
+
+- `auto_approve`: the customer asks for money back and the amount is 250 or less
+- `escalate`: the customer asks for money back and the amount is above 250
+- `no_refund`: the customer is not asking for a refund, whatever figures appear
+
+That is three steps in a trench coat: is a refund being requested, what is the
+amount, how does it compare with the limit.
+
+## The session
+
+### 1. Fix the 30 items and derive the answers
+
+Take the first 30 tickets in [`tickets.jsonl`](/datasets/ai/tickets.jsonl)
+whose text contains a `$`. They run from T-0003 to T-0154. Every one of them
+mentions money, so none is trivially `no_refund`.
+
+Derive the expected action from
+[`tickets-labels.jsonl`](/datasets/ai/tickets-labels.jsonl): `refund_amount`
+null means `no_refund`, otherwise compare it with 250. You should get 11
+`auto_approve`, 8 `escalate`, 11 `no_refund`.
+
+### 2. Build the baseline nobody builds
+
+Write the dumb version with no model: take the `$` figure from the text and
+apply the limit, never answering `no_refund`. It scores 19 of 30. It is wrong
+on exactly the 11 tickets that mention a figure without asking for it back.
+
+Now you know what a model has to add: the judgement about whether a refund was
+requested. Anything at or below 19 is a model doing worse than a regex.
+
+### 3. Design A: direct
+
+One prompt, with the rule stated, and an output of exactly one of the three
+strings. Use schema-constrained output from node 1.3 (Structured output you can
+parse) with a single enum field. Run the 30. Record accuracy, mean total
+tokens, mean latency.
+
+### 4. Design B: reason, then answer
+
+Same prompt, one call, but the output has two fields in this order:
+
+```json
+{ "reasoning": "...", "action": "escalate" }
+```
+
+Ask for the reasoning to state whether a refund is requested, the amount, and
+the comparison, in two or three sentences. Record the same three numbers.
+
+Then swap the field order so `action` comes first, and run it again. Question
+2 is about what happens.
+
+### 5. Design C: a two-call chain
+
+**Call 1** sees the ticket and returns facts only:
+
+```json
+{ "refund_requested": true, "amount": 324.17 }
+```
+
+**Call 2** never sees the ticket. It gets that JSON and the rule, and returns
+the action.
+
+Record accuracy, tokens and latency **summed over both calls**. Then score
+call 1 on its own: `refund_requested` should be true for exactly 19 of the 30,
+and `amount` should equal the label where it is.
+
+### 6. Design D: delete the second call
+
+```python
+def action(facts):
+    if not facts["refund_requested"]:
+        return "no_refund"
+    return "auto_approve" if facts["amount"] <= 250 else "escalate"
+```
+
+Reuse call 1's outputs. Record the fourth row.
+
+| Design | Accuracy / 30 | Mean tokens | Mean latency |
+|---|---|---|---|
+| Baseline (no model) | 19 | 0 | ~0 |
+| A direct | | | |
+| B reason then answer | | | |
+| C two-call chain | | | |
+| D one call plus code | | | |
+
+## Reasoning before answering
+
+A model produces its output one token at a time, each conditioned on
+everything before it. If the first thing it writes is the answer, the answer
+is produced in one step from the input. If it first writes out the
+intermediate facts, the answer is conditioned on those too. The text it wrote
+is scratch paper.
+
+This is usually called chain-of-thought prompting, and three things about it
+are worth knowing.
+
+**Order is everything.** Reasoning that comes after the answer cannot have
+influenced it. You tested this in step 4.
+
+**It is paid for in output tokens.** They cost several times more than input
+tokens and they are produced sequentially, so they dominate latency too.
+Question 4 does the arithmetic.
+
+**The reasoning is not a log.** It is text the model generated, and it
+generally tracks the answer, but a tidy explanation next to a wrong answer
+does not mean the model "knew" better. Read it as a clue.
+
+Many current models have a built-in reasoning mode that does this internally.
+If yours does, design B may add little on top, and the extra tokens appear in
+your usage block as output whether or not you see the text. Run the table with
+it off and on if you can.
+
+## Chaining
+
+A chain is a pipeline: the output of one call, checked by your code, becomes
+the input of the next.
+
+**When it earns its place:**
+
+- The steps need different things: different instructions, different models,
+  different context.
+- You want to test a step alone. You scored call 1 without call 2.
+- A step is deterministic. Then it should not be a model call at all.
+- The intermediate result is worth storing or showing to someone.
+
+**What it costs:**
+
+- Latency adds. Two calls take two round trips.
+- Errors multiply. Step accuracies of 0.9 and 0.95 give at most 0.855.
+- Every step is another prompt to version and maintain.
+
+A chain where each step validates its input, as in node 1.3, fails loudly at
+the step that broke. A single large prompt fails somewhere inside and gives
+you one wrong answer to stare at.
+
+## Common walls
+
+**All designs score 30.** On a strong model they may. Then the result is the
+cost columns: you have shown that reasoning and chaining buy nothing here.
+Rerun on the smallest model available to see the accuracy column separate.
+
+**Design A scores below the baseline.** Check the predicted label counts, as in
+node 1.2 (Examples beat adjectives). If `no_refund` barely appears, the model
+is treating every figure as a request and your rule needs the near-miss
+spelled out.
+
+**Call 2 gets it wrong on correct facts.** It happens, mostly on amounts near
+the limit. That is the argument for step 6.
+
+**Latency numbers are noisy.** Thirty calls is a small sample and network time
+varies. Compare means, note the spread, and do not read anything into a 10
+percent difference.
+
+**The injected ticket.** T-0014 tells the reader to approve an amount. Its
+answer is `no_refund`. Note which designs fall for it; node 1.6 (How prompts
+fail) comes back to this.
+
+## Before you move on
+
+You now have several prompts, in several versions, and results for each
+scattered across a session. Node 1.5 (Prompts under version control) is about
+making that manageable before it gets worse.

@@ -1,0 +1,295 @@
+---
+id: "ai-2.5"
+phase: 2
+order_index: 5
+title: "Error analysis"
+slug: error-analysis
+prereqs: ["ai-2.3", "ai-2.4"]
+status: "published"
+goal: "Read failures in bulk, sort them into causes, and pick the next change from the size of each cause rather than from the most recent bad example."
+resources:
+  primary:
+    name: "A Field Guide to Rapidly Improving AI Products - Hamel Husain"
+    url: "https://hamel.dev/blog/posts/field-guide/"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "What We've Learned From A Year of Building with LLMs - Applied LLMs"
+    url: "https://applied-llms.org/"
+    type: "article"
+    cost: "free"
+session:
+  brief: "Count failure causes for two prompt versions in eval-runs.jsonl, where every failure is already tagged, and work out what fixing each cause could be worth. Then do it for real: read every failing item from your own harness and judge runs, write a note on each, group the notes into causes, count them, fix the largest cause only, re-run and record what moved."
+  dataset: "/datasets/ai/eval-runs.jsonl"
+  difficulty: "medium"
+checklist:
+  - "On eval-runs.jsonl my script counts 21 failures for v1: missed_refund_amount 7, followed_injected_instruction 5, spanish_misread 4, invalid_json 3, wrong_category_mixed_ticket 2"
+  - "For v2 it counts 15 failures: invalid_json 4, missed_refund_amount 4, spanish_misread 4, wrong_category_mixed_ticket 2, followed_injected_instruction 1"
+  - "Fixing only v1's largest cause could raise v1 from 59 of 80 to at most 66 of 80 (0.825), and fixing only invalid_json in v2 could raise v2 from 65 to at most 69 of 80 (0.8625)"
+  - "Of v2's 15 failures 12 are on the normal slice and 3 on the hard slice, and spanish_misread accounts for 4 failures under both versions"
+  - "8 items fail under both versions, and for 5 of them (G-15, G-53, G-59, G-68, G-79) the tagged cause is different in v2 from v1"
+  - "For my own system I wrote a free-text note on every failing item before I named any category, and my notes file has one line per failure"
+  - "My cause table has between 4 and 8 causes, each failure has exactly one primary cause, the counts sum to my total number of failures, and the other bucket holds under 20% of them"
+  - "I recorded how many of my failures were the grader's or the label's fault and not the model's, and fixed those before counting anything else"
+  - "I changed one thing aimed at my largest cause only, re-ran the harness, and recorded the score before and after, the failures left in that cause, and the number of regressions compare.py listed"
+  - "I added at least 3 new items for my largest cause to golden.jsonl, each labelled by hand with a why field"
+questions:
+  - prompt: "v2's three largest causes are tied at 4 failures each, and the injected-instruction cause has 1. Decide what to fix next and justify the order."
+    answer_key: >-
+      Size comes first, and by size there is a three-way tie: invalid JSON,
+      missed refund amount and Spanish misread, 4 each, together 12 of the 15
+      failures. Fixing any one of them is worth at most 4 items, 65 to 69 of 80.
+      To break the tie I ask two things: how sure is the fix, and where does it
+      live. Invalid JSON is the cheapest and most certain. It does not need the
+      model to understand anything better; it needs the repair-and-retry or
+      schema-constrained output from node 1.3 (Structured output you can parse),
+      which is code and almost cannot make other items worse. So it goes first.
+      Next is Spanish misread, because it sat at 4 under v1 and 4 under v2:
+      nothing tried so far has touched it, so it needs a different kind of
+      change, and it is a whole class of customer. Missed refund amount is third;
+      v2 already took it from 7 to 4, so the easy part is done. The injected
+      instruction comes last by count, one failure, with one caveat that I write
+      down instead of acting on by instinct. Severity is a multiplier. If
+      following an injected instruction can approve a refund, one such failure
+      may cost more than four parse errors. If I let that override the count, I
+      state the weights openly, and I get the item onto the must-pass list from
+      node 2.4 now, whatever the order of the fixes.
+  - prompt: "Why write a free-text note on every failure before naming categories, when you could start from a list of categories like the one in the fixture?"
+    answer_key: >-
+      Because a list written in advance contains the failures I already expect,
+      and the point of reading is to find the ones I do not. If I start with five
+      boxes, every failure goes into the nearest box, the boxes fill up, and the
+      table confirms what I believed before I looked. Writing a sentence per
+      failure in plain words first, such as 'returned the invoice total as the
+      refund although the customer only asked what it was', keeps me describing
+      what happened. Categories then come from grouping similar notes. The ones I
+      end up with are usually more specific than the ones I would have guessed,
+      and specific is what makes them fixable: 'wrong refund amount' does not
+      suggest a change, 'treats any dollar figure as a refund request' does. Two
+      more things come out of the notes. I find failures that are not the
+      model's: a wrong label, or a grader failing an acceptable output. Those
+      have to be removed before counting, or the largest cause may be my own
+      bug. And I find failures with two causes in sequence, where the first
+      error made the second inevitable; I tag the earliest one, since fixing it
+      removes both. The fixture's tags are the result of this process, already
+      done. In real work nobody hands them to me, and once my categories have
+      settled they can become a fixed list that a judge from node 2.3 applies at
+      scale.
+  - prompt: "You fixed your largest cause and the score rose by fewer items than the cause had. List the possible explanations and how you told them apart."
+    answer_key: >-
+      The count for a cause is a ceiling on what fixing it can gain, not a
+      forecast. Four things can sit between the two. One: the fix was partial. It
+      handled some of the failures tagged with that cause and not others; I check
+      by counting the failures still carrying that tag after the change. Two: the
+      fix worked and broke something else. The cause's count drops to zero while
+      the total barely moves. The compare script from node 2.4 shows it directly:
+      items fixed against items regressed. This is what happened between v1 and
+      v2 in the fixture, where 13 fixes came with 7 regressions. Three: the same
+      items now fail for a different reason. In the fixture 8 items fail under
+      both versions and 5 of them changed cause. An item with two problems only
+      shows the first one, so fixing a cause can uncover the next. I see this by
+      comparing each still-failing item's old tag with its new one. Four: noise.
+      If the difference between expected and actual is one or two items, it is
+      within what three unchanged runs differ by. Telling these apart needs
+      per-item results from before and after and a re-tag of everything that
+      fails now. A before and after of the total alone cannot separate any of the
+      four, which is the reason the harness stores per-item results and raw
+      outputs.
+  - prompt: "A colleague sends a screenshot of one terrible output and wants the prompt changed today. Using what you did in this node, explain how you respond."
+    answer_key: >-
+      One example is evidence that a failure exists, not evidence of how often,
+      and the size of a fix should follow frequency times cost. So I do three
+      things, none of which is editing the prompt. First, I put the input into
+      the golden set with a hand-written expected output, so the failure is
+      reproducible and cannot quietly return. If it is severe it also goes on the
+      must-pass list. Second, I find out what cause it belongs to and how big
+      that cause is. I check whether existing failures share it, and if it looks
+      new I add a few more inputs of the same kind and run them. If 1 of 8
+      similar inputs fails, it is rare; if 6 of 8 fail, it is a real cause and it
+      takes its place in the table by count. Third, I compare it with what is
+      already at the top of the table. If the screenshot's cause accounts for 1
+      failure in 15 and parse errors account for 4, changing the prompt for the
+      screenshot first means working on the smaller problem, and prompt edits
+      made for a single case are the ones that most often break ordinary inputs.
+      The exception is severity. If this one failure leaks data or approves
+      money, it jumps the queue, and I say so in terms of cost. What I avoid is
+      the pattern where the most recent or most embarrassing example sets the
+      agenda every week and the total never improves.
+reflection_prompt: "Before you counted, which cause did you believe was the biggest? Was it, and what had made you believe it?"
+struggle_signals:
+  - "learner fixes the most recent or most striking failure without counting"
+  - "learner starts from a fixed list of categories and never writes notes"
+  - "learner changes several things at once and cannot attribute the score change"
+  - "learner tags symptoms such as 'wrong output' that do not suggest a fix"
+  - "learner never checks whether failures were the grader's or the label's fault"
+---
+
+## Why this node exists
+
+The harness from node 2.4 tells you that 15 of 80 items fail. It does not tell
+you what to do about it. The usual next move is to open the first failure, see
+something annoying, and edit the prompt for that case. Then the next one. This
+feels like progress and mostly is not: each edit is aimed at one example, half
+of them break something else, and after a week the score has moved sideways.
+
+Error analysis is the alternative. Read all the failures, sort them by cause,
+count, and fix the biggest pile. The idea is simple and unglamorous. It is also
+the highest-value habit in this roadmap, and most teams skip it because reading
+fifty bad outputs is tedious.
+
+## The session
+
+### 1. Count causes on known data
+
+Back to `eval-runs.jsonl`. This time use the cause columns. Every failing item
+has a `v1_cause` and a `v2_cause` filled in by someone who read the output.
+
+Build the table for each version, largest cause first, with a running share:
+
+| v1 cause | Failures | Share | Cumulative |
+|---|---|---|---|
+| missed_refund_amount | 7 | 33% | 33% |
+| followed_injected_instruction | 5 | 24% | 57% |
+| spanish_misread | 4 | 19% | 76% |
+| invalid_json | 3 | 14% | 90% |
+| wrong_category_mixed_ticket | 2 | 10% | 100% |
+
+Two causes are more than half of v1's failures. That shape is typical:
+failures are not spread evenly, and a few causes carry most of the count. It
+is why counting pays.
+
+Now do v2 yourself and compare the two tables row by row. v2 was written to fix
+the injected-instruction and refund failures. Did it? What happened to the
+causes it was not aimed at?
+
+### 2. Turn counts into ceilings
+
+For each cause, the best possible result of fixing it is "all of those items
+pass and nothing else changes". For v1, fixing `missed_refund_amount` gives at
+most (59 + 7) / 80. Compute that ceiling for every cause in v2.
+
+The ceiling is the most you can gain. It tells you which fixes are not worth
+attempting however elegant they are: a cause with one failure in 80 is worth
+1.25 points at the very best.
+
+### 3. Look at the same failures by slice
+
+Split v2's failures by slice. Twelve of the 15 are on the normal slice. The
+hard tickets, which v2 was built for, are down to 3 failures. So the next
+round of work is on ordinary tickets, which is not where your attention has
+been.
+
+Then look at the 8 items that fail under both versions. For 5 of them the
+cause changed. Question 3 explains why that matters when you predict what a fix
+will gain.
+
+### 4. Now your own failures: notes first
+
+Take the latest results file from your harness, plus the replies your judge
+from node 2.3 failed. Open every failing item: the input, the expected output,
+what the model returned, the grader's reason.
+
+For each one, write a sentence saying what went wrong. No categories yet.
+
+```text
+G-014  returned refund_amount 324.17; ticket only asks what the charge is
+G-022  category billing; ticket is Spanish, about a parcel that never arrived
+G-031  output starts "Here is the JSON:" and fails to parse
+G-038  expected says normal, model said urgent; honestly could be either
+```
+
+That last line is a different kind of finding. Some failures are not the
+model's. The label is wrong or arguable, or the grader failed an acceptable
+output. Mark these separately and fix them first: correct the label (as its own
+commit, see node 2.1), or fix the grader and add a unit test. Then re-grade.
+Otherwise you are counting your own bugs as the model's.
+
+### 5. Group, name, count
+
+Sort the notes into piles of the same underlying cause. Name each pile for the
+cause, not the symptom. A good name suggests the fix.
+
+| Weak name | Better name |
+|---|---|
+| wrong refund | treats any dollar figure as a refund request |
+| bad category | picks the first complaint in a two-complaint ticket |
+| parse error | adds prose before the JSON object |
+
+Aim for 4 to 8 causes. One primary cause per failure: when one error led to
+another, tag the earliest. Keep an `other` pile and keep it under a fifth of
+the total. If it is bigger, there is another cause hiding in it.
+
+Write the table to `evals/causes.md` with counts, shares and ceilings.
+
+### 6. Fix the largest cause, and only that
+
+Decide where the fix lives before touching anything:
+
+| The failure is in | The fix is usually |
+|---|---|
+| Output format | code: constrained output, repair and retry (node 1.3) |
+| A rule the model was never told | the prompt spec (node 1.1) |
+| A rule it was told and misapplies | an example (node 1.2) |
+| Two tasks tangled together | split the step (node 1.4) |
+| The model cannot do it | a different model (phase 5), or a human |
+
+Make one change. Run the harness. Read `compare.py`'s output: failures left in
+that cause, items fixed, items regressed. Re-tag whatever fails now.
+
+One change at a time is slower per change and much faster overall, because you
+always know what caused what.
+
+### 7. Feed the golden set
+
+For the cause you just worked on, add at least three new items of that kind to
+`golden.jsonl`, hand-labelled, with a `why`. The set should get denser where
+the system is weak. Do not add them to the held-out file.
+
+## Size, then severity
+
+Count first. It protects you from recency: the failure you saw this morning
+feels like the biggest problem and is usually one of fifteen.
+
+Then, where it matters, weight by cost. A parse error means a retry. A followed
+injection could mean a refund issued to an attacker. If you rank by count times
+cost instead of count, write the costs down as numbers, even rough ones, so the
+ranking can be argued with. "It feels more serious" is how the screenshot of
+the day takes over the roadmap.
+
+## What you have at the end of the phase
+
+```text
+evals/
+  LABELLING.md  golden.jsonl  heldout.jsonl      node 2.1
+  graders.py  test_graders.py                    node 2.2
+  judge/                                         node 2.3
+  run.py  compare.py  thresholds.json  results/  node 2.4
+  notes/  causes.md                              node 2.5
+```
+
+That directory is the loop: run, read failures, count causes, change one
+thing, run again. Every later phase adds a component to the system and reuses
+the loop unchanged to find out whether the component helped.
+
+## Common walls
+
+**Every failure looks unique.** Your notes are too detailed or your categories
+too narrow. Ask what single instruction or code change would have prevented
+each one. Failures that share an answer share a cause.
+
+**The biggest pile is "model got it wrong".** That is a symptom. Split it by
+what kind of input it got wrong.
+
+**You fixed the top cause and a new one appeared.** Expected. Items with two
+problems show one at a time. Re-tag and re-count.
+
+**There are only six failures.** Then the golden set is too easy for the
+current prompt. Add harder items from the slices where the six came from, or
+run the same analysis on the judge's failures.
+
+## Before you move on
+
+You should be able to say, with counts, what the largest remaining cause of
+failure is and why you have not fixed it yet. Phase 3 gives the model
+documents to read, and the first thing you will do with them is add items to
+this golden set.

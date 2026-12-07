@@ -1,0 +1,362 @@
+---
+kind: "phase"
+phase: 5
+title: "Phase 5 exam: Beyond the default model"
+time_limit_minutes: 45
+pass_mark: 70
+cooldown_hours: 12
+questions:
+  - id: "router-blended-cost"
+    covers: "ai-5.1"
+    variants:
+      - prompt: >-
+          A router sends each request to either a small or a large model. The
+          small model costs 0.20 units per million input tokens and 1.00 unit
+          per million output tokens. The large model costs 12 units per
+          million input tokens and 60 units per million output tokens. Every
+          request uses 500 input tokens and 40 output tokens on whichever
+          model handles it, and each request is handled by exactly one model.
+          The router sends 18% of requests to the large model and the rest to
+          the small one. What is the cost per 1,000 requests, in units? Give
+          your answer to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 1.627, tolerance: 0.0005 }
+        explanation: >-
+          Small: (500 * 0.20 + 40 * 1.00) / 1,000,000 = 0.00014 per request,
+          so 0.14 per 1,000. Large: (500 * 12 + 40 * 60) / 1,000,000 = 0.0084
+          per request, so 8.4 per 1,000. Blend: 0.82 * 0.14 + 0.18 * 8.4 =
+          0.1148 + 1.512 = 1.6268, which rounds to 1.627.
+      - prompt: >-
+          A router sends each request to either a small or a large model. The
+          small model costs 0.30 units per million input tokens and 1.50 units
+          per million output tokens. The large model costs 10 units per
+          million input tokens and 50 units per million output tokens. Every
+          request uses 600 input tokens and 30 output tokens on whichever
+          model handles it, and each request is handled by exactly one model.
+          The router sends 25% of requests to the large model and the rest to
+          the small one. What is the cost per 1,000 requests, in units? Give
+          your answer to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 2.044, tolerance: 0.0005 }
+        explanation: >-
+          Small: (600 * 0.30 + 30 * 1.50) / 1,000,000 = 0.000225 per request,
+          so 0.225 per 1,000. Large: (600 * 10 + 30 * 50) / 1,000,000 = 0.0075
+          per request, so 7.5 per 1,000. Blend: 0.75 * 0.225 + 0.25 * 7.5 =
+          0.16875 + 1.875 = 2.04375, which rounds to 2.044.
+
+  - id: "cheapest-tier-above-threshold"
+    covers: "ai-5.1"
+    variants:
+      - prompt: >-
+          You run the same 80-item golden set against three model tiers. The
+          small tier passes 61 items and costs 0.40 units per 1,000 requests.
+          The medium tier passes 70 items and costs 4.80 units per 1,000
+          requests. The large tier passes 73 items and costs 24 units per
+          1,000 requests. Your rule is to ship the cheapest tier whose pass
+          rate is at least 0.85. The feature serves 250,000 requests a month.
+          How many units per month does that rule save compared with always
+          using the large tier? The answer is a whole number; enter just the
+          number.
+        answer: { type: "number", value: 4800, tolerance: 0 }
+        explanation: >-
+          Pass rates: 61/80 = 0.7625, 70/80 = 0.875, 73/80 = 0.9125. The small
+          tier misses the 0.85 floor and the medium tier is the cheapest that
+          clears it. Monthly cost is 250 thousand-request blocks: medium 250 *
+          4.80 = 1,200, large 250 * 24 = 6,000. The saving is 6,000 - 1,200 =
+          4,800.
+      - prompt: >-
+          You run the same 120-item golden set against three model tiers. The
+          small tier passes 99 items and costs 0.60 units per 1,000 requests.
+          The medium tier passes 109 items and costs 5.50 units per 1,000
+          requests. The large tier passes 113 items and costs 30 units per
+          1,000 requests. Your rule is to ship the cheapest tier whose pass
+          rate is at least 0.90. The feature serves 400,000 requests a month.
+          How many units per month does that rule save compared with always
+          using the large tier? The answer is a whole number; enter just the
+          number.
+        answer: { type: "number", value: 9800, tolerance: 0 }
+        explanation: >-
+          Pass rates: 99/120 = 0.825, 109/120 = 0.9083, 113/120 = 0.9417. The
+          small tier misses the 0.90 floor and the medium tier is the cheapest
+          that clears it. Monthly cost is 400 thousand-request blocks: medium
+          400 * 5.50 = 2,200, large 400 * 30 = 12,000. The saving is 12,000 -
+          2,200 = 9,800.
+
+  - id: "quantisation-size-saving"
+    covers: "ai-5.2"
+    variants:
+      - prompt: >-
+          An open-weight model has 7 billion parameters. Its original file
+          stores every weight in 16 bits. A quantised file averages 4.5 bits
+          per weight. Ignoring any other file overhead, how many gigabytes
+          smaller is the quantised file than the original? Use 1 GB =
+          1,000,000,000 bytes. Give your answer to 2 decimal places; enter
+          just the number.
+        answer: { type: "number", value: 10.06, tolerance: 0.005 }
+        explanation: >-
+          Size is parameters times bits divided by 8. The difference is 7
+          billion * (16 - 4.5) / 8 bytes = 7 * 11.5 / 8 GB = 10.0625 GB, which
+          rounds to 10.06. The original is 14 GB and the quantised file is
+          about 3.94 GB.
+      - prompt: >-
+          An open-weight model has 3.8 billion parameters. Its original file
+          stores every weight in 16 bits. A quantised file averages 4.5 bits
+          per weight. Ignoring any other file overhead, how many gigabytes
+          smaller is the quantised file than the original? Use 1 GB =
+          1,000,000,000 bytes. Give your answer to 2 decimal places; enter
+          just the number.
+        answer: { type: "number", value: 5.46, tolerance: 0.005 }
+        explanation: >-
+          Size is parameters times bits divided by 8. The difference is 3.8
+          billion * (16 - 4.5) / 8 bytes = 3.8 * 11.5 / 8 GB = 5.4625 GB,
+          which rounds to 5.46. The original is 7.6 GB and the quantised file
+          is about 2.14 GB.
+
+  - id: "local-generation-speed"
+    covers: "ai-5.2"
+    variants:
+      - prompt: >-
+          You time one streamed response from a model running on your laptop.
+          The request is sent at 0.0 seconds, the first output token arrives
+          at 1.8 seconds, and the last arrives at 9.3 seconds. The usage block
+          reports 150 output tokens. What is the generation speed in tokens
+          per second, measured as output tokens divided by the time after the
+          first token arrived? Give your answer to 1 decimal place; enter just
+          the number.
+        answer: { type: "number", value: 20.0, tolerance: 0.05 }
+        explanation: >-
+          The time spent generating is total time minus time to first token:
+          9.3 - 1.8 = 7.5 seconds. 150 / 7.5 = 20.0 tokens per second.
+          Dividing by the full 9.3 seconds would give 16.1, which mixes prompt
+          reading into generation speed.
+      - prompt: >-
+          You time one streamed response from a model running on your laptop.
+          The request is sent at 0.0 seconds, the first output token arrives
+          at 2.4 seconds, and the last arrives at 14.9 seconds. The usage
+          block reports 220 output tokens. What is the generation speed in
+          tokens per second, measured as output tokens divided by the time
+          after the first token arrived? Give your answer to 1 decimal place;
+          enter just the number.
+        answer: { type: "number", value: 17.6, tolerance: 0.05 }
+        explanation: >-
+          The time spent generating is total time minus time to first token:
+          14.9 - 2.4 = 12.5 seconds. 220 / 12.5 = 17.6 tokens per second.
+          Dividing by the full 14.9 seconds would give 14.8, which mixes
+          prompt reading into generation speed.
+
+  - id: "lora-trainable-parameters"
+    covers: "ai-5.3"
+    variants:
+      - prompt: >-
+          A LoRA adapter adds, to a frozen weight matrix with d_out rows and
+          d_in columns, two trainable matrices: A with r rows and d_in
+          columns, and B with d_out rows and r columns. You apply LoRA with
+          rank r = 8 to two matrices in each of a model's 24 layers. Both
+          matrices in every layer have 1,024 rows and 1,024 columns. How many
+          trainable parameters does the adapter have in total? The answer is a
+          whole number; enter just the number.
+        answer: { type: "number", value: 786432, tolerance: 0 }
+        explanation: >-
+          Each adapted matrix gains r * (d_in + d_out) = 8 * (1,024 + 1,024) =
+          16,384 trainable parameters. There are 2 * 24 = 48 adapted matrices,
+          so the total is 16,384 * 48 = 786,432 - against 1,048,576 weights in
+          just one of the original matrices.
+      - prompt: >-
+          A LoRA adapter adds, to a frozen weight matrix with d_out rows and
+          d_in columns, two trainable matrices: A with r rows and d_in
+          columns, and B with d_out rows and r columns. You apply LoRA with
+          rank r = 16 to two matrices in each of a model's 12 layers. In every
+          layer the first matrix has 768 rows and 768 columns, and the second
+          has 256 rows and 768 columns. How many trainable parameters does the
+          adapter have in total? The answer is a whole number; enter just the
+          number.
+        answer: { type: "number", value: 491520, tolerance: 0 }
+        explanation: >-
+          Each adapted matrix gains r * (d_in + d_out). First matrix: 16 *
+          (768 + 768) = 24,576. Second matrix: 16 * (768 + 256) = 16,384. Per
+          layer that is 40,960, and over 12 layers 40,960 * 12 = 491,520. The
+          second matrix is not square, so it cannot be counted like the first.
+
+  - id: "held-out-score-without-copies"
+    covers: "ai-5.3"
+    variants:
+      - prompt: >-
+          You fine-tune an adapter and evaluate it on 100 held-out tickets. It
+          classifies 91 of them correctly. You then discover that 26 of the
+          100 held-out tickets are word-for-word copies of tickets in the
+          training set, and that the adapter got all 26 of those right. What
+          is the adapter's accuracy on the held-out tickets that are not
+          copies? Give your answer as a fraction between 0 and 1, to 3 decimal
+          places; enter just the number.
+        answer: { type: "number", value: 0.878, tolerance: 0.0005 }
+        explanation: >-
+          Remove the copies from both counts. Non-copies: 100 - 26 = 74.
+          Correct non-copies: 91 - 26 = 65. 65 / 74 = 0.87838, which rounds to
+          0.878 - lower than the headline 0.91, because the memorised copies
+          were inflating it.
+      - prompt: >-
+          You fine-tune an adapter and evaluate it on 120 held-out tickets. It
+          classifies 104 of them correctly. You then discover that 30 of the
+          120 held-out tickets are word-for-word copies of tickets in the
+          training set, and that the adapter got 29 of those 30 right. What is
+          the adapter's accuracy on the held-out tickets that are not copies?
+          Give your answer as a fraction between 0 and 1, to 3 decimal places;
+          enter just the number.
+        answer: { type: "number", value: 0.833, tolerance: 0.0005 }
+        explanation: >-
+          Remove the copies from both counts. Non-copies: 120 - 30 = 90.
+          Correct non-copies: 104 - 29 = 75. 75 / 90 = 0.83333, which rounds
+          to 0.833 - lower than the headline 104 / 120 = 0.867, because the
+          memorised copies were inflating it.
+
+  - id: "image-resolution-token-saving"
+    covers: "ai-5.4"
+    variants:
+      - prompt: >-
+          For this question, assume a provider bills an image as (width in
+          pixels * height in pixels) / 750 input tokens, and input tokens cost
+          3 units per million. You process 1,000 scanned forms, one image
+          each. At full resolution each image is 1,500 by 1,000 pixels. You
+          could instead downscale each to 750 by 500 pixels. How many units
+          would downscaling save on the image tokens for the whole job? Give
+          your answer to 2 decimal places; enter just the number.
+        answer: { type: "number", value: 4.5, tolerance: 0.005 }
+        explanation: >-
+          Full resolution: 1,500 * 1,000 / 750 = 2,000 tokens per image.
+          Downscaled: 750 * 500 / 750 = 500 tokens, a quarter, because both
+          dimensions halved. The saving is 1,500 tokens per image, 1,500,000
+          tokens over 1,000 images, which at 3 units per million is 4.50
+          units.
+      - prompt: >-
+          For this question, assume a provider bills an image as (width in
+          pixels * height in pixels) / 750 input tokens, and input tokens cost
+          2.5 units per million. You process 2,000 scanned forms, one image
+          each. At full resolution each image is 1,200 by 900 pixels. You
+          could instead downscale each to 600 by 450 pixels. How many units
+          would downscaling save on the image tokens for the whole job? Give
+          your answer to 2 decimal places; enter just the number.
+        answer: { type: "number", value: 5.4, tolerance: 0.005 }
+        explanation: >-
+          Full resolution: 1,200 * 900 / 750 = 1,440 tokens per image.
+          Downscaled: 600 * 450 / 750 = 360 tokens, a quarter, because both
+          dimensions halved. The saving is 1,080 tokens per image, 2,160,000
+          tokens over 2,000 images, which at 2.5 units per million is 5.40
+          units.
+
+  - id: "word-error-rate"
+    covers: "ai-5.4"
+    variants:
+      - prompt: >-
+          Word error rate is (substitutions + deletions + insertions) divided
+          by the number of words in the reference. A reference text has 60
+          words. The transcript a speech model produced has 58 words. Aligning
+          the two shows 4 substitutions and 5 deletions; the rest of the
+          difference is insertions. What is the word error rate? Give your
+          answer as a fraction, to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.2, tolerance: 0.0005 }
+        explanation: >-
+          Transcript length = reference - deletions + insertions, so 58 = 60 -
+          5 + insertions, which gives 3 insertions. Errors: 4 + 5 + 3 = 12.
+          WER = 12 / 60 = 0.200. The divisor is the reference length, not the
+          transcript length.
+      - prompt: >-
+          Word error rate is (substitutions + deletions + insertions) divided
+          by the number of words in the reference. A reference text has 85
+          words. The transcript a speech model produced has 88 words. Aligning
+          the two shows 6 substitutions and 2 deletions; the rest of the
+          difference is insertions. What is the word error rate? Give your
+          answer as a fraction, to 3 decimal places; enter just the number.
+        answer: { type: "number", value: 0.153, tolerance: 0.0005 }
+        explanation: >-
+          Transcript length = reference - deletions + insertions, so 88 = 85 -
+          2 + insertions, which gives 5 insertions. Errors: 6 + 2 + 5 = 13.
+          WER = 13 / 85 = 0.15294, which rounds to 0.153. The divisor is the
+          reference length, not the transcript length.
+
+  - id: "prompt-cache-mean-cost"
+    covers: "ai-5.5"
+    variants:
+      - prompt: >-
+          Every request to a feature has a fixed 4,000-token prefix followed
+          by 600 tokens that are different each time, and produces 200 output
+          tokens. Input costs 3 units per million tokens and output costs 15
+          units per million tokens. When the prefix is read from the prompt
+          cache, those 4,000 tokens are billed at 0.1 times the input price;
+          the other 600 input tokens are always billed in full. 70% of
+          requests hit the cache and the rest pay full price for the whole
+          input. There is no charge for writing to the cache. What is the mean
+          cost per 1,000 requests, in units? Give your answer to 2 decimal
+          places; enter just the number.
+        answer: { type: "number", value: 9.24, tolerance: 0.005 }
+        explanation: >-
+          Hit: (600 * 3 + 4,000 * 3 * 0.1 + 200 * 15) / 1,000,000 = (1,800 +
+          1,200 + 3,000) / 1,000,000 = 0.006, so 6.00 per 1,000. Miss: (4,600
+          * 3 + 200 * 15) / 1,000,000 = 16,800 / 1,000,000 = 0.0168, so 16.80
+          per 1,000. Mean: 0.7 * 6.00 + 0.3 * 16.80 = 4.20 + 5.04 = 9.24.
+      - prompt: >-
+          Every request to a feature has a fixed 6,000-token prefix followed
+          by 400 tokens that are different each time, and produces 150 output
+          tokens. Input costs 2 units per million tokens and output costs 10
+          units per million tokens. When the prefix is read from the prompt
+          cache, those 6,000 tokens are billed at 0.1 times the input price;
+          the other 400 input tokens are always billed in full. 80% of
+          requests hit the cache and the rest pay full price for the whole
+          input. There is no charge for writing to the cache. What is the mean
+          cost per 1,000 requests, in units? Give your answer to 2 decimal
+          places; enter just the number.
+        answer: { type: "number", value: 5.66, tolerance: 0.005 }
+        explanation: >-
+          Hit: (400 * 2 + 6,000 * 2 * 0.1 + 150 * 10) / 1,000,000 = (800 +
+          1,200 + 1,500) / 1,000,000 = 0.0035, so 3.50 per 1,000. Miss: (6,400
+          * 2 + 150 * 10) / 1,000,000 = 14,300 / 1,000,000 = 0.0143, so 14.30
+          per 1,000. Mean: 0.8 * 3.50 + 0.2 * 14.30 = 2.80 + 2.86 = 5.66.
+
+  - id: "response-cache-plus-batch-cost"
+    covers: "ai-5.5"
+    variants:
+      - prompt: >-
+          A nightly job classifies 50,000 tickets. 12,000 of them are exact
+          repeats of a ticket seen earlier in the same job, and an exact-match
+          response cache answers those without calling the model, at no cost.
+          The remaining tickets are sent through a batch API that charges 0.5
+          times the normal price. Each call uses 500 input tokens and 20
+          output tokens. The normal price is 0.40 units per million input
+          tokens and 2 units per million output tokens. What does the job
+          cost, in units? Give your answer to 2 decimal places; enter just the
+          number.
+        answer: { type: "number", value: 4.56, tolerance: 0.005 }
+        explanation: >-
+          Calls actually made: 50,000 - 12,000 = 38,000. One call at the
+          normal price: (500 * 0.40 + 20 * 2) / 1,000,000 = 240 / 1,000,000 =
+          0.00024. 38,000 calls cost 9.12 at the normal price, and the batch
+          multiplier halves that to 4.56.
+      - prompt: >-
+          A nightly job classifies 80,000 tickets. 20,000 of them are exact
+          repeats of a ticket seen earlier in the same job, and an exact-match
+          response cache answers those without calling the model, at no cost.
+          The remaining tickets are sent through a batch API that charges 0.5
+          times the normal price. Each call uses 400 input tokens and 25
+          output tokens. The normal price is 0.25 units per million input
+          tokens and 1.25 units per million output tokens. What does the job
+          cost, in units? Give your answer to 2 decimal places; enter just the
+          number.
+        answer: { type: "number", value: 3.94, tolerance: 0.005 }
+        explanation: >-
+          Calls actually made: 80,000 - 20,000 = 60,000. One call at the
+          normal price: (400 * 0.25 + 25 * 1.25) / 1,000,000 = 131.25 /
+          1,000,000 = 0.00013125. 60,000 calls cost 7.875 at the normal price,
+          and the batch multiplier halves that to 3.9375, which rounds to
+          3.94.
+---
+
+## What this covers
+
+One exam for the whole of phase 5. Every node has two questions:
+
+- **5.1 Choosing and routing models** - what a router costs per 1,000 requests, and what the cheapest tier above a quality floor saves
+- **5.2 Running an open-weight model locally** - how much smaller a quantised file is, and generation speed from a timed response
+- **5.3 Fine-tuning: when, and how** - counting a LoRA adapter's trainable parameters, and a held-out score with the training copies removed
+- **5.4 Images, documents and audio** - what image resolution costs in tokens, and word error rate
+- **5.5 Caching and batch** - mean cost under a prompt cache hit rate, and a job priced with a response cache and a batch discount
+
+## How to prepare
+
+This is an open-tool exam. Use Python, a notebook or a calculator freely; nothing needs to be memorised. Every number you need is in the prompt, with invented prices and token counts, and every answer is a number you compute and type in. Read each prompt for whether it wants a fraction between 0 and 1 and how many decimal places. If you do not pass, the questions use different numbers on a retake, so go back to the arithmetic in the nodes you missed: pricing the call log, the size and parameter counts, and the scoring of your own extraction runs.

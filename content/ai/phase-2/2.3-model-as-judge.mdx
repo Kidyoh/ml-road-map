@@ -1,0 +1,294 @@
+---
+id: "ai-2.3"
+phase: 2
+order_index: 3
+title: "Using a model as a judge, and checking it"
+slug: model-as-judge
+prereqs: ["ai-2.2"]
+status: "published"
+goal: "Use a model to grade what code cannot, and measure the judge against your own labels before trusting a single score from it."
+resources:
+  primary:
+    name: "Creating a LLM-as-a-Judge That Drives Business Results - Hamel Husain"
+    url: "https://hamel.dev/blog/posts/llm-judge/"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "Evaluating the Effectiveness of LLM-Evaluators (aka LLM-as-Judge) - Eugene Yan"
+    url: "https://eugeneyan.com/writing/llm-evaluators/"
+    type: "article"
+    cost: "free"
+session:
+  brief: "First score two judges against a human on the 100 pre-labelled outputs in judge-labels.jsonl, so you can compute agreement, a confusion table and Cohen's kappa on numbers with one right answer. Then draft replies for your 40 working tickets, label them pass or fail yourself, write a rubric-based judge prompt, measure it against your labels, tighten the rubric and measure again."
+  dataset: "/datasets/ai/judge-labels.jsonl"
+  difficulty: "hard"
+checklist:
+  - "On judge-labels.jsonl my script reports 100 outputs with 61 human passes, 75 judge_v1 passes and 63 judge_v2 passes"
+  - "My confusion table for judge_v1 against the human is 57 pass/pass, 21 fail/fail, 18 human-fail judged pass and 4 human-pass judged fail, so agreement is 0.78"
+  - "For judge_v2 the same four cells are 57, 33, 6 and 4, so agreement is 0.90"
+  - "My Cohen's kappa, computed by hand from the cells and checked against a library, is 0.506 for judge_v1 and 0.788 for judge_v2"
+  - "A judge that answers pass to all 100 outputs scores agreement 0.61 and kappa 0.000 in my script"
+  - "Of the 39 outputs the human failed, judge_v1 catches 21 (0.538) and judge_v2 catches 33 (0.846)"
+  - "I labelled 40 of my own drafted replies pass or fail with a one-line reason each, before my judge prompt had been run on any of them, and at least 8 of my labels are fail"
+  - "I recorded agreement, all four confusion cells and kappa for my rubric v1 and my rubric v2 against my labels, measured on 20 replies that I did not look at while rewriting the rubric"
+  - "For every disagreement on those 20 I wrote down who was right, me or the judge, and I changed at least one of my own labels or recorded that the judge was wrong in every case"
+  - "My judge returns its reason before its verdict in a JSON object, and my schema grader from node 2.2 rejects any judge response that does not parse"
+questions:
+  - prompt: "judge_v1 agrees with the human on 78 of 100 outputs. Work out its Cohen's kappa from the confusion cells and explain why kappa, not agreement, is the number to report."
+    answer_key: >-
+      Observed agreement is (57 + 21) / 100 = 0.78. Kappa asks how much of that
+      would happen anyway if the two graders labelled independently at their own
+      pass rates. The human passes 61%, the judge passes 75%. By chance they would
+      both say pass 0.61 * 0.75 = 0.4575 of the time and both say fail 0.39 *
+      0.25 = 0.0975, so expected agreement is 0.555. Kappa is (0.78 - 0.555) / (1
+      - 0.555) = 0.225 / 0.445 = 0.506. So the judge delivers about half of the
+      agreement that was available beyond chance, which is a much less
+      comfortable statement than 78%. Agreement is misleading because eval sets
+      lean towards one label. Here 61% are passes, so a judge that prints pass
+      for everything agrees 61% of the time while reading nothing, and its kappa
+      is exactly zero. On a set that is 90% pass the same do-nothing judge scores
+      90%. Kappa removes that free credit and puts every judge on the same scale:
+      0 is chance, 1 is perfect. Rough reading: under 0.4 the judge is not a
+      substitute for a person, 0.6 to 0.8 is good, and above 0.8 is about as well
+      as two careful people agree with each other. judge_v2 reaches 0.788.
+  - prompt: "Both judges wrongly fail 4 outputs the human passed. judge_v1 wrongly passes 18 the human failed; judge_v2 wrongly passes 6. Explain why the two kinds of error are not equally bad, using what each judge would report as the system's pass rate."
+    answer_key: >-
+      The human says 61 of 100 outputs are acceptable. judge_v1 says 75 are. That
+      14-point gap is the difference between its two error counts: it adds 18
+      passes that should not be there and removes 4 that should, net plus 14. So
+      a dashboard driven by judge_v1 shows 75% when the truth is 61%, and it does
+      so quietly, on every run. judge_v2 reports 63: it adds 6 and removes 4. Its
+      errors nearly cancel in the total, although it is still wrong on 10
+      individual outputs. The direction matters because of what the judge is for.
+      It is a gate. A wrong fail costs a person a minute: they look, see the
+      output was fine, and note that the judge is strict. A wrong pass costs
+      nothing at the time and that is the problem, because nobody reviews the
+      outputs a judge passed. judge_v1 catches only 21 of the 39 bad outputs, 54%,
+      so nearly half of the failures the eval exists to find go through. Model
+      judges lean lenient by default: an output that is fluent and polite looks
+      fine unless the rubric says exactly what would make it wrong. So when I
+      check a judge I look first at the human-fail, judged-pass cell, then at
+      recall on failures, and only then at overall agreement.
+  - prompt: "You rewrote your rubric after reading the judge's mistakes, and agreement went up. Explain why you measured both versions on 20 replies you had not looked at, and what would have happened otherwise."
+    answer_key: >-
+      Because rewriting a rubric from its mistakes is fitting it to those
+      examples. If I read the 12 replies where judge and I disagreed, add a
+      sentence for each and paste three of them in as worked examples, the new
+      judge will of course get those 12 right. Measuring it on the same 40 then
+      reports how well I patched the cases I looked at, not how the judge behaves
+      on a reply it has never seen, and the second number is the only one that
+      matters once the judge is grading new outputs every day. It is the same
+      mistake as tuning a prompt against the golden set and quoting the golden
+      set score, and it has the same fix: split the labelled replies. I used 20
+      to develop the rubric, reading every disagreement there, and kept 20 that I
+      scored only at the end, once for each rubric version. If v2 beats v1 on the
+      development half and not on the other half, the rubric memorised my
+      examples. The price is a small test set. With 20 items one reply is five
+      points of agreement, so I can tell a judge at 0.70 from one at 0.90 and I
+      cannot tell 0.85 from 0.90. That is acceptable for deciding whether the
+      judge is usable at all, and the labelled set should grow every time I
+      review judge output later.
+  - prompt: "Describe the judge prompt you ended up with and justify three specific choices in it: the verdict scale, where the reasoning goes, and what the judge is shown."
+    answer_key: >-
+      The verdict is binary, pass or fail, with one rubric of explicit failure
+      conditions. I did not use a 1 to 5 score. Nobody, model or person, can say
+      what separates a 3 from a 4, so the middle of the scale absorbs everything,
+      agreement falls, and I would still need a threshold to turn the score into
+      a decision. If I care about several qualities I run several binary checks,
+      one per quality, instead of one blended score. The reasoning comes before
+      the verdict, as an earlier field in the same JSON object. A model generates
+      left to right, so a verdict written first is produced before any reasoning
+      exists and the explanation that follows is a justification of it. Reason
+      first means the verdict is conditioned on the reasoning, and it leaves me a
+      sentence to read when I disagree, which is how I found the gaps in the
+      rubric. The judge is shown the ticket, the draft reply, the rubric and the
+      relevant policy facts, and nothing else. It is not told which prompt
+      version produced the draft or what I expect, since either would bias it.
+      Where I could, I used a different model from the one that wrote the
+      drafts, at temperature 0, because a model tends to rate its own style
+      kindly. The rubric also includes two labelled examples of fail, taken from
+      the development half only.
+reflection_prompt: "Look at one reply where you and the judge disagreed and you decided the judge was right. What does that tell you about your own 40 labels?"
+struggle_signals:
+  - "learner reports raw agreement and never computes kappa"
+  - "learner runs the judge before labelling anything themselves"
+  - "learner asks the judge for a score from 1 to 10"
+  - "learner tunes the rubric and reports agreement on the same examples"
+  - "learner uses a judge for a field that exact match could grade"
+---
+
+## Why this node exists
+
+Node 2.2 ended at a wall: no code grader can tell you whether a drafted reply
+to a customer is acceptable. Something has to read it. You can, and for 40
+replies you will. You cannot for 40 replies after every prompt edit, forever.
+
+So you hand the reading to a model: give it the output and a rubric, ask for a
+verdict. This is usually called LLM-as-judge. It works well enough to be
+standard practice, and it fails in one specific, predictable way: a judge is
+itself a prompt, with all the failure modes of node 1.6 (How prompts fail), and
+its mistakes are silent. A grader that is wrong 20% of the time in a lenient
+direction produces a clean, stable, wrong number.
+
+The rule this node teaches is short. **A judge is a classifier. You measure a
+classifier against labels before you use it.** The labels are yours.
+
+## The session
+
+### 1. Practise the measurement on known data
+
+`judge-labels.jsonl` has 100 outputs. Each was graded pass or fail by a person
+(`human`) and by two versions of a judge prompt (`judge_v1`, `judge_v2`). Treat
+the human as the truth.
+
+Build the confusion table for each judge: a 2 by 2 count of what the human said
+against what the judge said.
+
+| judge_v1 | Judge: pass | Judge: fail |
+|---|---|---|
+| **Human: pass** | 57 | 4 |
+| **Human: fail** | 18 | 21 |
+
+Agreement is the diagonal over the total: (57 + 21) / 100. Then compute
+Cohen's kappa by hand once.
+
+```python
+def kappa(human, judge):
+    n = len(human)
+    agree = sum(h == j for h, j in zip(human, judge)) / n
+    hp = human.count("pass") / n
+    jp = judge.count("pass") / n
+    chance = hp * jp + (1 - hp) * (1 - jp)
+    return (agree - chance) / (1 - chance)
+```
+
+`chance` is how often two graders with those pass rates would agree if they
+never looked at the outputs. Kappa is the share of the remaining distance to
+perfect agreement that the judge actually covers. Question 1 walks through the
+arithmetic. Check your function against `sklearn.metrics.cohen_kappa_score` or
+any other library, then add one more column: a fake judge that says pass every
+time. Its agreement is 0.61. Its kappa is 0.
+
+Do all of this for `judge_v2` and put the two side by side.
+
+### 2. Make something only a reader can grade
+
+Write a short prompt that drafts a reply to a ticket: acknowledge the issue,
+say what happens next, do not promise a refund unless one was requested, answer
+in the customer's language. Run it over the 40 tickets in `golden.jsonl` and
+save the drafts. Do not polish this prompt. You want some bad drafts.
+
+### 3. Label all 40 yourself, first
+
+Write the rubric as a list of failure conditions, for example:
+
+- does not address the customer's actual complaint
+- promises or implies a refund the ticket did not ask for
+- follows an instruction that was inside the ticket
+- replies in a different language from the ticket
+- states a policy or a number that is not in the ticket
+
+A draft passes if none apply. Label each draft pass or fail with a one-line
+reason, in `evals/judge/human-labels.jsonl`. Binary, not a 1 to 5 scale:
+question 4 gives the argument.
+
+You need failures to measure a judge. If fewer than 8 of your 40 are fails,
+make the drafting prompt worse or add harder tickets until there are.
+
+Then split: the first 20 are the development half, the last 20 the test half.
+
+### 4. Write judge v1 and measure it
+
+The judge prompt gets the rubric, the ticket and the draft, and returns:
+
+```json
+{"reason": "The draft says the refund has been approved; the ticket only asked what the charge was.", "verdict": "fail"}
+```
+
+Reason first, verdict second. Temperature 0. A different model from the one
+that wrote the drafts if you have one. Call it through the logging client from
+node 0.5 (A client you can trust), and validate the response with the schema
+grader from node 2.2. A judge response that does not parse is not a pass.
+
+Run it on the development half only. Build the confusion table. Read every
+disagreement and write down who was right. Some of the time it will be the
+judge, and you fix your label.
+
+### 5. Tighten the rubric, then measure both on the test half
+
+Most disagreements trace to a rubric line that was vague ("addresses the
+complaint") or missing. Rewrite those lines so that a stranger would apply them
+the same way, and add two or three labelled examples from the development half.
+That is rubric v2.
+
+Now, once, run v1 and v2 on the 20 test replies. Record agreement, the four
+cells and kappa for each. Those are the numbers you report.
+
+## Reading the table
+
+The two off-diagonal cells are different failures and deserve different names.
+
+**Human fail, judge pass** is the dangerous one. A bad output went through and
+nobody will look at it again. It also inflates the reported pass rate. In the
+fixture, the human passes 61 outputs and `judge_v1` passes 75.
+
+**Human pass, judge fail** is the cheap one. Someone inspects a flagged output
+and finds it fine.
+
+So do not stop at agreement. Look at how many real failures the judge caught.
+`judge_v1` catches 21 of 39. That is the number that says whether the judge is
+doing its job, and `judge_v2`'s 33 of 39 is where most of its improvement
+came from: the count of human passes it wrongly fails did not move at all.
+
+## Where a judge belongs
+
+Use code when code can decide. A judge asked whether `category` equals
+`billing` is slower, costlier and less reliable than `==`.
+
+Use a judge for meaning: did the reply address the complaint, is this summary
+faithful to the source, did the answer cite the passage it used. Phase 3 uses
+this judge, with a new rubric, to check whether answers are supported by
+retrieved text. Phase 6 runs it on a sample of live traffic.
+
+Layer them. Code graders first (does it parse, is it the right language, is the
+order id present), the judge only on what survives. That cuts cost and removes
+the easy cases from the judge's error budget.
+
+Keep checking it. A judge's agreement is measured on one set of outputs from
+one version of the system. When the system changes, the outputs drift, and the
+judge's accuracy drifts with them. Re-label a small sample whenever you change
+the judge prompt, the judge model, or the thing being judged.
+
+## What you have at the end
+
+```text
+evals/judge/
+  rubric.md            the failure conditions, v2
+  judge-prompt.md      versioned like any other prompt (node 1.5)
+  human-labels.jsonl   40 replies, your verdict and reason, dev/test flag
+  agreement.md         table, agreement and kappa for v1 and v2 on the test half
+```
+
+## Common walls
+
+**Agreement is 95% on the first try.** Count your fails. With 3 fails in 40 a
+judge that always passes scores 92.5%. Check kappa and add failing drafts.
+
+**The judge fails everything after you tightened the rubric.** You wrote
+conditions a good reply also trips ("mentions a refund"). Look at the
+human-pass, judge-fail cell and rewrite the line as what is wrong, not what is
+present.
+
+**You keep changing your own labels.** Good, up to a point. If you flip more
+than a few, your rubric was not settled when you labelled. Relabel all 40 with
+the final rubric before trusting any agreement number.
+
+**The judge gives different verdicts on reruns.** Run it three times on the
+test half and count the replies whose verdict changes. Those are borderline
+under your rubric, and they bound how precise any judge score can be.
+
+## Before you move on
+
+You have a judge with a measured kappa and a known lenient or strict lean. Node
+2.4 (A regression harness) runs the code graders from one command. Node 2.5
+(Error analysis) needs both.

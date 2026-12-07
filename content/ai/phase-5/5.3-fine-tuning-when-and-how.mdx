@@ -1,0 +1,314 @@
+---
+id: "ai-5.3"
+phase: 5
+order_index: 3
+title: "Fine-tuning: when, and how"
+slug: fine-tuning-when-and-how
+prereqs: ["ai-5.2", "ai-2.5"]
+status: "published"
+goal: "Decide from evidence whether a task needs fine-tuning or better prompting and retrieval, and train a LoRA adapter for a case where it does."
+resources:
+  primary:
+    name: "Hugging Face PEFT documentation"
+    url: "https://huggingface.co/docs/peft"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "LoRA: Low-Rank Adaptation of Large Language Models (Hu et al.)"
+    url: "https://arxiv.org/abs/2106.09685"
+    type: "article"
+    cost: "free"
+session:
+  brief: "Take ticket categorisation as the narrow task. First sort the known failures by the cheapest fix that would remove each. Then exhaust prompting on a small open-weight model, train a LoRA adapter on 200 labelled tickets, and evaluate both on the same 100 held-out tickets - alongside a hosted model with a good prompt. Decide which you would ship, and be prepared for the answer to be that the adapter was not needed."
+  dataset: "/datasets/ai/tickets.jsonl"
+  difficulty: "hard"
+checklist:
+  - "eval-runs.jsonl has 15 v2 failures across 5 causes (4 invalid_json, 4 missed_refund_amount, 4 spanish_misread, 2 wrong_category_mixed_ticket, 1 followed_injected_instruction), and for each cause I wrote down a fix cheaper than fine-tuning and the node that teaches it"
+  - "My split is fixed by id: T-0001 to T-0200 for training, T-0201 to T-0300 held out. The held-out set has 31 billing tickets, so its majority-class baseline is 0.31"
+  - "My script finds that 26 of the 100 held-out tickets have text identical to a training ticket, so I report every held-out score twice: on all 100 and on the 74 that are not copies"
+  - "The held-out set contains 17 hard tickets (8 mixed, 5 Spanish, 4 injected), and I report every score on those 17 separately"
+  - "I scored at least 3 prompt versions for the small model on training ids only, chose the best there, and ran that one prompt on the held-out 100 exactly once"
+  - "The trainable parameter count printed by my training library equals my hand count of r x (d_in + d_out) summed over every adapted matrix, and it is under 2% of the base model's parameters"
+  - "My training loss at the last logged step is lower than at the first, and I recorded both, plus held-out accuracy after each epoch"
+  - "I recorded held-out accuracy for three systems on the same 100 tickets with the same grader: best prompt on the small base model, the adapter on that same base model, and my best prompt on a hosted model"
+  - "My adapter file is under 5% of the size of the base model file, and I recorded both sizes in MB"
+  - "I wrote a one-sentence decision naming the system I would ship, with its three held-out numbers (all 100, the 74 non-copies, the 17 hard), and the one measurement that would change my mind"
+questions:
+  - prompt: "Explain what a LoRA adapter is and why it has so few trainable parameters. Work the count for rank 8 applied to two 1,024 x 1,024 matrices in each of 24 layers."
+    answer_key: >-
+      Fine-tuning means continuing training: show the model an input, compare
+      what it predicts with the output you wanted, and nudge the weights so
+      the wanted output becomes more likely. Full fine-tuning nudges every
+      weight, which needs a lot of memory and produces a complete new copy of
+      the model. LoRA freezes the original weights and adds a small trainable
+      correction to chosen weight matrices. For a matrix W with d_out rows and
+      d_in columns, it learns two thin matrices: A, with r rows and d_in
+      columns, and B, with d_out rows and r columns. The model then uses W
+      plus a scaled product B times A. The product has the same shape as W,
+      but it is built from only r x d_in + d_out x r numbers, which is r x
+      (d_in + d_out). With r = 8 and a 1,024 x 1,024 matrix that is 8 x 2,048
+      = 16,384 trainable numbers against 1,048,576 in the matrix itself. Two
+      such matrices per layer over 24 layers gives 16,384 x 48 = 786,432. For
+      a model of half a billion parameters that is under 0.2%. B starts at
+      zero, so before training the adapter changes nothing. The bet behind
+      the method is that the change a narrow task needs is simple enough to
+      be expressed in a low-rank correction, and for narrow tasks it usually
+      is. The adapter is a separate file of a few megabytes that can be
+      loaded on top of the base or merged into it.
+  - prompt: "Your adapter scores 0.97 on the 100 held-out tickets. Give two reasons from this dataset not to take that at face value, and say what you report instead."
+    answer_key: >-
+      First, 26 of the 100 held-out tickets are word-for-word copies of
+      training tickets. An adapter trained for several epochs on 200 examples
+      has effectively memorised them, so those 26 measure recall of the
+      training set, not the ability to classify a new ticket. Second, and
+      worse, the remaining 74 are not really new either. The tickets come
+      from about 40 templates with the order number, amount, plan and device
+      swapped; every template in the held-out set also appears in training.
+      The adapter can score very highly by learning 40 surface patterns. That
+      is a property of a synthetic fixture, but real data does the same thing
+      more quietly: tickets from the same customer, the same outage, or the
+      same canned form end up on both sides of a random split. So report the
+      score on all 100, on the 74 non-copies, and on the 17 hard tickets, and
+      say plainly that the split shares templates. A more honest test holds
+      out whole groups - entire templates here, or in real data a later time
+      period or unseen customers - and the score on that is the one that
+      predicts production. The same caution applies to few-shot prompts, since
+      examples drawn from training share templates too, but a prompt with six
+      examples has far less capacity to memorise than a trained adapter.
+  - prompt: "Someone says the assistant keeps getting Quillhaven's refund policy wrong, so it should be fine-tuned on the handbook. Why is that the wrong tool, and what is fine-tuning actually good for?"
+    answer_key: >-
+      A wrong answer about policy is a missing-knowledge failure, and the fix
+      for missing knowledge is to put the knowledge in the context:
+      retrieval, as in node 3.5 (RAG end to end, with citations). Fine-tuning
+      on the handbook is a poor way to install facts. A few hundred examples
+      adjust how the model behaves far more reliably than they store specific
+      numbers, so it will still misquote the refund window, now with more
+      confidence. It cannot cite a source. And when the policy changes you
+      must retrain, whereas with retrieval you edit a document. Fine-tuning
+      changes behaviour, not knowledge. It is good at a consistent output
+      format or house style that prompting only gets right most of the time;
+      at a narrow classification or extraction task with hundreds or
+      thousands of labelled examples; and above all at making a small, cheap,
+      fast model do one job as well as a large one does it with a long
+      prompt, which also removes that long prompt from every call. The
+      preconditions are a task that is stable, a labelled set you trust, an
+      eval that shows prompting has plateaued below your threshold, and a
+      reason the small model matters - cost at volume, latency, or data that
+      must stay on your hardware. If any of those is missing, the answer is a
+      better prompt, better examples, or retrieval.
+  - prompt: "List the costs of shipping a fine-tuned adapter that do not show up in the held-out score."
+    answer_key: >-
+      The score measures quality on one day. The costs arrive later. The
+      adapter is tied to one exact base model: when a better base appears,
+      or the old one is retired, the adapter does not transfer and you
+      retrain and re-evaluate from scratch, whereas a prompt usually moves to
+      a new model with small edits. The task drifts: a new ticket category
+      means collecting new labelled examples and retraining, where a prompt
+      needs one new line. You now own a training pipeline - data
+      preparation, hyperparameters, a training run that must be reproducible
+      - and a serving stack for the model, with the hardware and monitoring
+      that implies (node 5.2). Behaviour is harder to inspect: a prompt is a
+      readable spec under version control (node 1.5), while an adapter is a
+      file of numbers, and the only way to know what it learned is to test
+      it. It can also lose abilities you did not test, since training on one
+      narrow format can make the model worse at everything else, so the
+      adapter must not be reused for other features without its own eval.
+      Finally, the labelled data is a liability as well as an asset: if it
+      contains customer text, it is now baked into a file you distribute.
+      None of this argues against fine-tuning when the evidence supports it.
+      It argues for counting these costs before starting.
+reflection_prompt: "At what point in the session did you form an opinion about whether the adapter was worth it, and did the held-out numbers on the non-copies and the hard tickets agree with that opinion?"
+struggle_signals:
+  - "learner starts training before trying more than one prompt"
+  - "learner reports a single held-out score and never checks for copies of training tickets"
+  - "learner chooses the prompt or the number of epochs by looking at held-out results"
+  - "learner proposes fine-tuning to fix a missing-knowledge failure"
+  - "learner compares the adapter only with the weak base model, never with a hosted model and a good prompt"
+---
+
+## Why this node exists
+
+Fine-tuning is the technique people reach for first and should reach for
+nearly last. It sounds like the serious option: the others are "just
+prompting". In practice most failures that prompt it are fixed faster, more
+cheaply and more reversibly by a clearer spec, better examples, structured
+output or retrieval.
+
+But "nearly last" is not "never". There is a real class of problems where a
+small trained model beats everything else on cost and speed, and you should be
+able to recognise it and do the training. So this node has two halves: earn the
+decision with evidence, then train an adapter anyway so that you know what the
+option actually involves.
+
+## Training, from zero
+
+A model's weights were set by **training**: show it text, have it predict the
+next token, measure how wrong it was (the **loss**), and adjust every weight
+slightly in the direction that would have made it less wrong. Repeat a very
+large number of times.
+
+**Fine-tuning** is the same loop, started from a finished model and run on your
+examples. An example is an input paired with the output you want. One pass over
+all your examples is an **epoch**. The size of each adjustment is the
+**learning rate**.
+
+Two things go wrong. With too little training nothing changes. With too much,
+the model memorises your examples: loss on the training data keeps falling
+while the score on data it has not seen gets worse. That is **overfitting**,
+and the only way to see it is to hold some data out and never train on it.
+
+## What an adapter is
+
+Full fine-tuning adjusts every weight. For a model with billions of them that
+needs serious hardware and produces a whole new multi-gigabyte model per task.
+
+**LoRA** (low-rank adaptation) is the standard way round this. It freezes the
+original weights. Then, for a chosen set of weight matrices, it adds a small
+trainable correction. If a matrix `W` has `d_out` rows and `d_in` columns, LoRA
+learns two thin matrices, `A` (`r` by `d_in`) and `B` (`d_out` by `r`), and the
+model uses `W + scale * B @ A`.
+
+The number `r` is the **rank**, usually 4 to 32. The correction has `r * (d_in
++ d_out)` trainable numbers instead of `d_in * d_out`. With `r = 8` on a 1,024
+by 1,024 matrix: 16,384 instead of 1,048,576.
+
+The trained `A` and `B` matrices, saved to a file, are the **adapter**. It is
+megabytes, not gigabytes. It only works on top of the exact base model it was
+trained with. You can keep several adapters for one base, or merge one into the
+weights permanently.
+
+Because only the adapter is trained, and the base can be loaded in quantised
+form (node 5.2), a model of around half a billion to one and a half billion
+parameters can be adapted on a free notebook GPU in minutes, or on a laptop CPU
+in rather longer.
+
+## The session
+
+Dataset: [`tickets.jsonl`](/datasets/ai/tickets.jsonl),
+[`tickets-labels.jsonl`](/datasets/ai/tickets-labels.jsonl), and for step 1,
+[`eval-runs.jsonl`](/datasets/ai/eval-runs.jsonl).
+
+### 1. Sort the failures by cheapest fix
+
+Before any training, do node 2.5 (Error analysis) on the failures you already
+have. The second prompt version in `eval-runs.jsonl` fails 15 of 80 items:
+
+| Cause | Count | Ask yourself |
+|---|---|---|
+| invalid_json | 4 | Is this a format problem? |
+| missed_refund_amount | 4 | Is the spec unclear, or is this a job for code? |
+| spanish_misread | 4 | Would examples, or a larger tier, fix it? |
+| wrong_category_mixed_ticket | 2 | Does the prompt state the tie-break rule? |
+| followed_injected_instruction | 1 | Is this a quality problem at all? |
+
+Write a cheaper fix next to each. If every row has one, you have your first
+piece of evidence about whether this task needs fine-tuning.
+
+### 2. Fix the split
+
+Train on T-0001 to T-0200. Hold out T-0201 to T-0300 and do not look at model
+output on them until step 5. The task: given the ticket text, output one of
+five categories.
+
+Then check the split, because the checklist will. How many held-out texts are
+exact copies of a training text? How many are hard?
+
+### 3. Exhaust prompting on the small model
+
+Use a small instruct model from node 5.2, 0.5 to 1.5 billion parameters. Write
+at least three prompts: a bare instruction, a proper spec with the tie-break
+rule for mixed tickets, and a few-shot version with examples taken from
+training ids. Score them on training tickets you did not use as examples, and
+pick the best. This is the baseline the adapter has to beat.
+
+### 4. Train the adapter
+
+With the Hugging Face `transformers` and `peft` libraries the core is short:
+
+```python
+from peft import LoraConfig, get_peft_model
+
+config = LoraConfig(
+    r=8,
+    lora_alpha=16,
+    target_modules=["q_proj", "v_proj"],  # names vary by model: print them
+    lora_dropout=0.05,
+    task_type="CAUSAL_LM",
+)
+model = get_peft_model(base_model, config)
+model.print_trainable_parameters()
+```
+
+Format each training example with the model's chat template: the ticket as the
+user turn, the category as the assistant turn. Train for 3 epochs with a
+learning rate around 1e-4 to 2e-4 and log the loss.
+
+Before you train, compute the trainable parameter count by hand. Print the
+shape of each adapted matrix first. They are not always square, and assuming
+they are is the usual reason the hand count is wrong.
+
+### 5. Evaluate everything on the same 100
+
+Three systems, same tickets, same grader, temperature 0:
+
+| System | All 100 | 74 non-copies | 17 hard |
+|---|---|---|---|
+| Small model, best prompt | | | |
+| Small model + adapter | | | |
+| Hosted model, best prompt | | | |
+
+### 6. Decide
+
+The adapter will very probably beat the small model's best prompt. The
+interesting comparison is with the third row. If a hosted small tier with a
+good prompt matches the adapter, the adapter bought you nothing except a model
+you now have to host - unless you have one of the reasons from node 5.2 for
+needing it local.
+
+## The order to try things in
+
+1. A clearer spec (node 1.1) and examples (node 1.2).
+2. Structured output for format failures (node 1.3).
+3. Splitting the task into steps (node 1.4).
+4. Retrieval, when the failure is missing knowledge (phase 3).
+5. A larger model tier, or a router (node 5.1).
+6. Fine-tuning.
+
+Each step is cheaper to try and easier to undo than the one after it. You move
+down only when the harness says the step above has plateaued below your
+threshold.
+
+Fine-tuning earns its place when all of these hold: the task is narrow and
+stable; you have hundreds of trusted labelled examples, ideally thousands;
+prompting has measurably plateaued; and a small model matters, for cost at
+volume, latency, or privacy. It changes behaviour. It is a poor way to add
+knowledge. Question 3 covers why.
+
+## Common walls
+
+**Out of memory when training.** Use a smaller base model, a shorter maximum
+sequence length (these tickets are under 60 tokens), a batch size of 1 to 4,
+or load the base in 4-bit.
+
+**Loss does not fall.** The learning rate is too low, the adapter is not
+attached (check the trainable count is not zero), or the labels are being
+masked out of the loss by a formatting mistake.
+
+**Loss falls to almost zero in the first epoch.** With 200 templated tickets,
+that is memorisation, and expected here. It is why the non-copy and hard
+columns exist.
+
+**The adapter answers with a paragraph instead of a label.** Training and
+inference are formatted differently. Use the identical chat template for both,
+and cap the output at a few tokens.
+
+**The held-out score looks too good.** It probably is. Question 2.
+
+**You tuned epochs or rank against the held-out set.** Then it is no longer
+held out. Carve a validation slice from the training ids for those choices.
+
+## Before you move on
+
+You now know what a fine-tune costs to produce and can argue for or against one
+with a table. Node 5.4 (Images, documents and audio) goes back to hosted models
+and to inputs that are not text.

@@ -1,0 +1,251 @@
+---
+id: "ai-3.2"
+phase: 3
+order_index: 2
+title: "Chunking"
+slug: chunking
+prereqs: ["ai-3.1"]
+status: "published"
+goal: "Split real documents into retrievable pieces and measure how chunk size and overlap change what gets found."
+resources:
+  primary:
+    name: "Pinecone - Chunking strategies for LLM applications"
+    url: "https://www.pinecone.io/learn/chunking-strategies/"
+    type: "article"
+    cost: "free"
+  alt:
+    name: "Anthropic - Introducing Contextual Retrieval"
+    url: "https://www.anthropic.com/news/contextual-retrieval"
+    type: "article"
+    cost: "free"
+session:
+  brief: "Chunk the 12 Quillhaven handbook documents three ways: fixed size, fixed size with overlap, and by section. Count what each strategy does to the 48 facts before any model is involved, then embed all three indexes and run the same 48 questions against each."
+  dataset: "/datasets/ai/handbook-questions.jsonl"
+  difficulty: "medium"
+checklist:
+  - "My loader finds 12 documents, 5,439 whitespace-separated words and 48 sections, and, headings aside, exactly 48 paragraphs that occur only once in the whole corpus"
+  - "My fixed-size chunker at 60 words with no overlap produces 98 chunks across the corpus, 9 of them from refunds.md"
+  - "With 60-word chunks and no overlap, 6 of the 48 fact sentences are cut by a chunk boundary (Q-04, Q-28, Q-36, Q-38, Q-45, Q-48), so recall cannot exceed 42 / 48 = 0.875 whatever I embed with"
+  - "With 60-word chunks and a 15-word overlap I get 123 chunks, no fact sentence is cut, and I embed 7,104 words instead of 5,439"
+  - "My section splitter produces 48 chunks, the shortest 70 words and the longest 138"
+  - "56 of my 98 fixed-size chunks contain no complete fact sentence at all"
+  - "I recorded recall@5 and MRR on the 48 answerable questions for all three indexes, using the same embedding model, and my no-overlap figure is at most 0.875"
+  - "I printed the two chunks on either side of the cut for Q-04: the first ends with the words Parental leave is 18 and the second starts with weeks at full pay"
+  - "I prefixed every section chunk with its document title and section heading, re-embedded, and recorded recall@5 before and after"
+  - "I wrote down which strategy I would ship for this corpus and the two numbers that decided it"
+questions:
+  - prompt: "Why chunk at all? Give the reasons for not embedding each whole document as one vector, and the cost of going too far the other way."
+    answer_key: >-
+      Three reasons. First, one vector is a summary of everything in the
+      text. A handbook page covering refund windows, approval limits,
+      restocking fees and processing times becomes a single point that is
+      vaguely about refunds; a question about the restocking fee matches it
+      only weakly, and no better than it matches three other pages. Smaller
+      pieces give sharper vectors. Second, whatever you retrieve goes into
+      the prompt, and node 0.2 showed that every token there costs money and
+      attention. Retrieving five whole documents to get five sentences is
+      wasteful and makes the answer harder for the model to find. Third,
+      citations: "the answer is somewhere in this 40-page file" is not a
+      citation anybody can check. Many embedding models also have an input
+      limit and silently truncate what exceeds it, so the end of a long
+      document may never be indexed at all. Going too small has its own
+      cost. A 20-word chunk reading "the limit is 250 dollars" has lost the
+      words that say which limit. Small chunks cut sentences from their
+      subject, pronouns from their referent, and table rows from their
+      header. There are more of them to store and search, and you need more
+      of them in the prompt to cover the same ground. The right size is the
+      one your measurements pick, which is the point of the session.
+  - prompt: "At 60 words with no overlap, 6 of the 48 facts were cut and recall was capped at 0.875 before you embedded anything. Explain what overlap fixed, what it cost, and what it did not fix."
+    answer_key: >-
+      A fixed-size chunker cuts wherever the word count runs out, with no
+      regard for sentences. Six fact sentences happened to straddle a
+      boundary, so no single chunk contained the whole fact. For Q-04 one
+      chunk ends "Parental leave is 18" and the next begins "weeks at full
+      pay". Neither is a usable retrieval result, so those six questions
+      were lost before the embedding model was involved. That is a ceiling
+      set by the chunker alone. A 15-word overlap means every boundary
+      region appears whole in one of the two neighbouring chunks, and since
+      the longest fact here is 16 words, all 48 survive. The cost is size:
+      123 chunks instead of 98 and 7,104 words embedded instead of 5,439,
+      about 31% more to embed, store and search, plus near-duplicate results
+      when both neighbours are retrieved and eat two of the five slots. What
+      overlap did not fix is everything else. Chunks still start
+      mid-paragraph, most still lack the heading that says what the section
+      is about, and 56 of the original 98 contain nothing but boilerplate.
+      Overlap repairs cuts; it does not make a chunk a coherent unit.
+      Splitting on the document's own structure does that, and here it
+      yields 48 chunks, one per section, each with its heading.
+  - prompt: "A colleague says 'just use 512-token chunks with 10% overlap, everyone does'. Using what you measured, explain how you would decide instead."
+    answer_key: >-
+      The claim is a default, and a default is a reasonable place to start
+      and a poor place to stop. The right chunking depends on the shape of
+      the documents and the shape of the questions, and both are specific to
+      a corpus. So decide with the tool phase 2 built: a fixed set of
+      labelled questions, run unchanged against each candidate index. In the
+      session that was 48 questions with a known gold passage, and three
+      indexes built from the same documents with the same embedding model,
+      so that chunking was the only thing that varied. Compare recall@5 and
+      MRR, and look at chunk count and words embedded as the cost side. Then
+      read the misses, because the aggregate hides the reason. In this
+      corpus the misses of fixed-size chunking were facts separated from
+      their headings and chunks that were pure boilerplate, which points at
+      structure-aware splitting and a title prefix rather than at a
+      different number of tokens. A corpus of long narrative reports or of
+      source code would fail in other ways and want other cuts. I would also
+      check the ceiling before embedding anything: count how many gold
+      answers survive the chunker intact. It is free, it takes seconds, and
+      it rules out strategies that cannot work.
+reflection_prompt: "Think of a document set you work with. Where would a fixed-size cut do the most damage: tables, code, numbered procedures, something else? What structure does it have that a splitter could follow instead?"
+struggle_signals:
+  - "learner compares chunking strategies using different embedding models or different question sets"
+  - "learner reports chunk counts but never checks whether the answers survived the cut"
+  - "learner adds overlap and assumes retrieval improved without measuring"
+  - "learner scores retrieval by gold document only, so any chunk of the right file counts as a hit"
+  - "learner picks a chunk size from a blog post and never varies it"
+---
+
+## Why this node exists
+
+In node 3.1 (Embeddings and similarity) every document was one short ticket, so
+"what do I embed?" had an obvious answer. Real documents are pages long. One
+vector for a whole page is a blurry average of everything on it, and five whole
+pages will not fit sensibly into a prompt. So you cut documents into chunks,
+embed each chunk, and retrieve chunks.
+
+The cut is the least glamorous decision in a retrieval system and one of the
+most consequential. A fact that the chunker slices in half cannot be retrieved
+by any embedding model, any vector store or any reranker. This session makes
+that visible by counting the damage before a model is involved.
+
+## The corpus
+
+Twelve Markdown files under `/datasets/ai/handbook/`: `refunds`, `shipping`,
+`warranty`, `plans`, `support-hours`, `data-retention`, `security`, `leave`,
+`expenses`, `on-call`, `release` and `tablet-specs`, each with a `.md`
+extension. Start with [`refunds.md`](/datasets/ai/handbook/refunds.md).
+
+Each file has a title, a short preamble and four `## ` sections. Each section
+holds **one fact** ("Customers may request a full refund within 14 days of
+delivery.") buried at a random depth among paragraphs of policy boilerplate.
+The boilerplate repeats all over the corpus, which is what real handbooks are
+like.
+
+[`handbook-questions.jsonl`](/datasets/ai/handbook-questions.jsonl) has 60
+questions. 48 are answerable and carry `gold_doc`, `gold_section` and `answer`.
+12 are unanswerable; leave those for node 3.5.
+
+## The session
+
+### 1. Find the 48 facts
+
+Split every file on blank lines and count how often each paragraph occurs in
+the whole corpus. Boilerplate occurs many times. Ignoring headings, exactly 48
+paragraphs occur once: those are the facts, one per section. Map each answerable
+question to the fact in its gold section.
+
+This gives you a strict definition of a hit that works for any chunking: **a
+chunk is gold for a question if it contains the whole fact sentence.** Compare
+after collapsing whitespace. Scoring by `gold_doc` alone would count any chunk
+of the right file as a success, including the ones with no answer in them.
+
+### 2. Fixed size, no overlap
+
+```python
+def fixed_chunks(text, size=60, overlap=0):
+    words = text.split()
+    step = size - overlap
+    chunks, i = [], 0
+    while True:
+        chunks.append(" ".join(words[i:i + size]))
+        if i + size >= len(words):
+            break
+        i += step
+    return chunks
+```
+
+Run it over all 12 files at 60 words. You should get 98 chunks. Real systems
+count tokens rather than words and use larger sizes, commonly a few hundred
+tokens; 60 words suits a corpus this small and keeps the numbers checkable.
+
+Now, before embedding anything, count the questions whose fact sentence is not
+wholly inside any chunk. There are 6. Recall is capped at 42 / 48 = 0.875 by the
+chunker alone. Print the two chunks around the cut for `Q-04` and look at it.
+
+### 3. Add overlap
+
+Same function, `overlap=15`. You get 123 chunks and no fact is cut. You also
+embed 7,104 words rather than 5,439, and six facts now appear in two chunks
+each. Overlap buys safety at boundaries and you pay for it in index size and in
+near-duplicate results.
+
+### 4. Split on structure
+
+Split each file at lines starting with `## `. Discard the part before the first
+heading. That gives 48 chunks of 70 to 138 words, each beginning with its own
+heading, each holding exactly one fact. The document's author already told you
+where the units are.
+
+### 5. Embed all three and measure
+
+Same embedding model for all three indexes, same 48 questions, the search code
+from node 3.1. For each index record:
+
+| Index | Chunks | Facts intact | recall@5 | MRR |
+|---|---|---|---|---|
+| fixed 60 | 98 | 42 | yours | yours |
+| fixed 60, overlap 15 | 123 | 48 | yours | yours |
+| by section | 48 | 48 | yours | yours |
+
+Each question has one fact, so recall@5 here is the share of questions with a
+gold chunk in the top 5. The first three columns are facts about the chunker.
+The last two depend on your embedding model, and they are the ones to argue
+from.
+
+### 6. Give chunks their context back
+
+A fixed-size chunk from the middle of a section has no idea what it is about.
+Prefix every section chunk with a line such as `Refund policy > Approval limit`
+before embedding it, and measure again. Do the same for the fixed-size chunks if
+you track which section each word came from.
+
+This is the cheapest version of an idea with many names: embed a version of the
+chunk that carries its context, and return the original text. The alt resource
+describes a heavier variant in which a model writes that context line for each
+chunk.
+
+## What the chunk has to do
+
+A chunk has two jobs and they pull in opposite directions. It must be **found**,
+which favours small, focused text whose vector is about one thing. And it must
+be **enough to answer from**, which favours text that carries its subject,
+heading and surrounding conditions.
+
+You do not have to solve both with one string. The text you embed and the text
+you put in the prompt can differ: embed a small chunk and return its whole
+section, or embed a prefixed chunk and return the plain one. Keep the mapping
+in metadata. Node 3.3 gives that metadata a proper home.
+
+## Common walls
+
+**All three strategies score about the same.** With a strong embedding model on
+48 questions, they might. Read the misses rather than the mean, and remember
+that one question is 2.1 points here: a difference of one or two questions is
+within the noise node 2.4 (A regression harness) taught you to measure.
+
+**Your chunk count is 97 or 99.** Check the last chunk of each file. The
+function above stops as soon as a chunk reaches the end of the document, so a
+short tail is kept and no empty chunk is added.
+
+**Boilerplate chunks crowd the top 5.** 56 of the 98 fixed chunks hold no fact
+at all, and many are near-identical. Dropping exact duplicates and down-weighting
+text that occurs in every document is legitimate preprocessing, not cheating.
+
+**Overlap made things worse.** Two overlapping chunks carrying the same fact
+can take two of your five slots. Deduplicate by source position before counting.
+
+## Before you move on
+
+You now have three sets of chunks held in NumPy arrays and a search function
+that reads all of them on every query. Node 3.3 (Vector stores and hybrid
+search) puts them in a real store, and adds the keyword search that would have
+found `QH-28041` in node 3.1.

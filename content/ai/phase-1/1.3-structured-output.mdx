@@ -1,0 +1,279 @@
+---
+id: "ai-1.3"
+phase: 1
+order_index: 3
+title: "Structured output you can parse"
+slug: structured-output
+prereqs: ["ai-1.1"]
+status: "published"
+goal: "Get output that validates against a schema every time, and handle the times it does not, without a single regex over free text."
+resources:
+  primary:
+    name: "OpenAI - Structured outputs guide"
+    url: "https://platform.openai.com/docs/guides/structured-outputs"
+    type: "docs"
+    cost: "free"
+  alt:
+    name: "JSON Schema - Getting started step by step"
+    url: "https://json-schema.org/learn/getting-started-step-by-step"
+    type: "docs"
+    cost: "free"
+session:
+  brief: "Extract a four-field record from 100 Quillhaven tickets three ways - asking for JSON in the prompt, JSON mode, and schema-constrained output - and validate every response with a schema library. Count the failures by layer, then add one repair-and-retry and count again."
+  dataset: "/datasets/ai/tickets.jsonl"
+  difficulty: "medium"
+checklist:
+  - "My schema accepts all 300 rows of tickets-labels.jsonl once the id, language and kind keys are removed, and rejects each of three rows I broke by hand: refund_amount as the string 149.29, category spelled Billing, and order_id QH-123"
+  - "The labels for my 100 inputs (T-0001 to T-0100) have 33 non-null order_id values and 12 non-null refund_amount values, and those 12 sum to 2680.31"
+  - "For each of the three methods I recorded, out of 100 first attempts, how many responses were not parseable JSON and how many parsed but failed the schema, as two separate numbers"
+  - "For each method I recorded the count of responses that passed the schema and still had at least one field different from the label"
+  - "My repair step sends the validator's error message back to the model, retries at most once, and I recorded the failure count per method before and after it"
+  - "I recorded the total number of model calls each method needed for the 100 inputs including retries, so 100 plus the number of retries"
+  - "For every response that was not parseable I checked the stop reason in my call log and recorded how many were cut off by the output token limit"
+  - "My pipeline contains no regular expression and no string slicing applied to model output: the only operations on it are a JSON parse and a schema validation"
+  - "Inputs that still fail after the retry are written to a file with their ids and the last error, and the number of lines in that file equals my reported final failure count"
+questions:
+  - prompt: "Report the parse failure rate for each of the three methods before and after the retry. Then explain what each method actually guarantees."
+    answer_key: >-
+      Asking for JSON in the prompt guarantees nothing. It usually works, and
+      the failures are characteristic: a sentence before the object, a
+      Markdown code fence around it, a trailing comment, or a truncated
+      object. A few percent on a small model is common and zero on a hundred
+      calls is possible, which is the dangerous case, because zero in a
+      hundred says little about one in a thousand. JSON mode guarantees the
+      response is syntactically valid JSON, provided generation was not cut
+      off. It says nothing about which keys are present or what types they
+      hold, so parse failures go to roughly zero while schema failures
+      remain: a missing field, N/A where null belongs, a number in quotes.
+      Schema-constrained output restricts generation so that only tokens
+      which keep the output valid against your schema can be produced. Both
+      parse and schema failures should be zero, apart from truncation and
+      refusals. After one repair-and-retry the first two methods usually
+      reach zero or close to it on a hundred inputs. None of the three
+      guarantees that the values are right. A response can be perfectly
+      valid and say the category is billing when it is shipping, and the
+      validator will pass it.
+  - prompt: "You were told to use no regex over free text. What is wrong with stripping code fences and grabbing the first brace-to-brace span, given that it works on almost every response?"
+    answer_key: >-
+      It works on the failures you have seen. The trouble is the ones you
+      have not. A brace-to-brace regex breaks when the ticket text contains a
+      brace, when the model emits two objects, when a string value contains
+      an escaped quote, or when the output is truncated and the last brace
+      belongs to a nested object. Each patch handles one more shape and adds
+      a new way to silently extract the wrong thing. That last part is the
+      real cost: a repair that fails loudly is fine, but a regex that pulls a
+      plausible object out of a malformed response turns a visible failure
+      into an invisible wrong answer. It also hides the failure rate from
+      you, so you never learn that a prompt change doubled it. The discipline
+      is to have exactly two operations on model output, a JSON parse and a
+      schema validation, and to treat any failure of either as a failure:
+      count it, retry it with the error, and if it fails again record it.
+      If the rate is too high, fix it at the source by moving to a method
+      with a stronger guarantee. The fix belongs in how the output is
+      produced, not in how the wreckage is read.
+  - prompt: "Some responses passed the schema and were still wrong. Give your count, and explain why schema-constrained output can even make this kind of error harder to see."
+    answer_key: >-
+      The count of valid-but-wrong responses is normally much larger than the
+      count of format failures, and it barely moves between the three
+      methods, because it depends on whether the model understood the ticket
+      and the spec, not on how the answer was serialised. Constrained output
+      can hide it in two ways. First, it removes the model's ability to
+      signal trouble. Unconstrained, a confused model may write that the
+      ticket is ambiguous, or return a category outside your list, and your
+      validator catches it. Constrained to five category values, it must
+      pick one, and the output looks as confident as every other row. If
+      you want the model to be able to say it does not know, the schema has
+      to contain a way to say so, such as null or an explicit unclear value.
+      Second, a success rate of 100 percent on validation is easy to mistake
+      for a success rate of 100 percent. Validation checks shape. Only a
+      comparison against labels checks content, which is why this session
+      keeps the two counts in separate columns. Phase 2 builds that
+      comparison into something you run on every change.
+  - prompt: "Suppose 6 percent of first attempts fail validation. Work out what one retry and two retries buy you at 50,000 tickets, state the assumption you are making, and say why it is too optimistic."
+    answer_key: >-
+      If every attempt fails independently with probability 0.06, an input
+      is still failing after one retry with probability 0.06 x 0.06 = 0.0036
+      and after two retries with probability 0.06 cubed = 0.000216. At 50,000
+      tickets that is 3,000 failures with no retry, 180 with one and about 11
+      with two. The extra calls are cheap: 3,000 for the first retry and 180
+      for the second, around 6 percent more spend. The assumption is
+      independence, and it is wrong in the direction that matters. Failures
+      cluster on particular inputs: a ticket containing braces or quotes, a
+      very long ticket that hits the output limit, a ticket whose content
+      makes the model want to explain itself. Retrying the same input with
+      the same prompt mostly repeats the failure, which is why the retry
+      should change something: include the validation error, and raise the
+      output limit if the stop reason was length. Even then a residue
+      remains, so the design needs a third outcome besides success and
+      retry: a recorded failure with an id, routed to a fallback or a person.
+      A pipeline that retries forever or drops the row has no such outcome.
+reflection_prompt: "Before this session, what did you think the main risk of model output was: bad format or wrong content? Which of your two failure columns turned out larger, and which one would have reached production unnoticed?"
+struggle_signals:
+  - "learner reports a single failure number that mixes unparseable, schema-invalid and wrong-value responses"
+  - "learner strips code fences with a regex and counts the result as a pass"
+  - "learner treats 0 validation failures as proof the extraction is correct"
+  - "learner retries with an identical request and no error message"
+  - "learner drops inputs that fail after the retry instead of recording them"
+---
+
+## Why this node exists
+
+In node 1.1 (A prompt is a spec) you read each response and copied four values
+out by hand. That was fine for 30 tickets and it is not a program.
+
+For a model's output to feed code, it has to arrive as data: a fixed set of
+fields, known types, known allowed values. The standard carrier is JSON, and
+the standard way to say what shape you want is a schema.
+
+There are three levels of asking for it, with three different guarantees, and
+people routinely believe they have a stronger one than they do. This session
+measures all three on the same inputs. It also draws a line you will keep for
+the rest of the roadmap: **valid** and **correct** are separate properties,
+checked by separate tools.
+
+## The session
+
+Inputs: T-0001 to T-0100 from [`tickets.jsonl`](/datasets/ai/tickets.jsonl).
+Labels: [`tickets-labels.jsonl`](/datasets/ai/tickets-labels.jsonl). The record:
+
+```json
+{
+  "category": "billing",
+  "priority": "urgent",
+  "order_id": "QH-75333",
+  "refund_amount": 149.29
+}
+```
+
+### 1. Write the schema and test it without a model
+
+Write the record as a JSON Schema, or as a typed model in a library that can
+emit one (Pydantic in Python, Zod in TypeScript).
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["category", "priority", "order_id", "refund_amount"],
+  "properties": {
+    "category": { "enum": ["billing", "bug", "account", "feature_request", "shipping"] },
+    "priority": { "enum": ["low", "normal", "urgent"] },
+    "order_id": { "type": ["string", "null"], "pattern": "^QH-[0-9]{5}$" },
+    "refund_amount": { "type": ["number", "null"], "exclusiveMinimum": 0 }
+  }
+}
+```
+
+Now test the validator against data whose answer you know. Strip `id`,
+`language` and `kind` from each row of the label file and validate all 300:
+every one must pass. Then break three rows by hand, one per mistake listed in
+the checklist, and confirm each is rejected. A validator you have not seen
+fail is not yet a validator.
+
+### 2. Method A: ask in the prompt
+
+Take your spec from node 1.1, replace the four-line output format with "Return
+a single JSON object with exactly these keys" and the field definitions. No
+API features. Run 100 tickets.
+
+For each response: `json.loads` it, then validate. Record three outcomes
+separately: **not JSON**, **JSON but fails the schema**, **valid**. Do not
+clean the response first.
+
+### 3. Method B: JSON mode
+
+Many APIs have a switch that makes the model emit syntactically valid JSON.
+The name varies by provider. Turn it on, keep the same prompt, run the same
+100, record the same three outcomes. If your provider has no such switch,
+write that down in place of the numbers and go on to method C.
+
+### 4. Method C: schema-constrained output
+
+Pass the schema itself to the API. Depending on the provider this is a
+response-format parameter that takes a JSON Schema, or a single forced
+function call whose arguments must match one. Either counts. Run the same 100.
+
+If your provider rejects the schema, read the error: most support only a
+subset of JSON Schema. `pattern` and `exclusiveMinimum` are common casualties.
+Remove what it will not take, keep validating with the full schema on your
+side, and note what you removed.
+
+### 5. Count correctness separately
+
+For every response that validated, compare the four fields against the label.
+Record, per method, how many valid responses had at least one wrong field.
+
+### 6. Repair and retry
+
+For each failure in methods A and B, make one more call that contains the
+original request, the model's bad response, and the validator's error message,
+and asks for a corrected object. One retry, no more. Record failures per
+method before and after, and the total calls used.
+
+Anything that fails twice goes to a file with its id and last error.
+
+## Three layers of wrong
+
+| Layer | Example | Caught by |
+|---|---|---|
+| Not JSON | prose before the object, a code fence, cut off mid-string | the parser |
+| JSON, wrong shape | missing key, `"N/A"` for null, `"149.29"` as a string, `"Billing"` | the schema |
+| Right shape, wrong value | `shipping` labelled `billing`, an invoice query given a refund amount | labels only |
+
+The first two are cheap to detect and mostly fixable by choice of method. The
+third is the one that hurts, because nothing in the pipeline raises an error.
+Keep them in three columns and never add them up into one "failure rate"
+without saying which layers it covers.
+
+## How constrained output works
+
+In node 0.3 (Sampling and why answers vary) you saw that the model produces a
+probability for every possible next token and one is sampled. Constrained
+decoding adds a filter before the sampling step: given the schema and what has
+been written so far, the tokens that could not possibly continue a valid
+document are removed. After `{"category": "` only tokens that begin one of the
+five allowed values survive.
+
+That is why it can promise shape, and also why its limits are what they are:
+
+- **It cannot promise completion.** If the output token limit is reached
+  mid-object, you get half an object. Always check the stop reason.
+- **It cannot promise truth.** It restricts which strings are possible, not
+  which are right.
+- **It forces an answer.** With no escape value in the schema, a confused
+  model still has to choose. Give it `null` or an explicit `unclear` where
+  that is a legitimate outcome.
+
+## The schema is part of the prompt
+
+The model reads your key names and, where the API passes them through, the
+`description` on each property. `refund_amount` with the description "amount
+the customer asks to be paid back, null if they only mention a figure" does
+real work. A key called `amt` does not.
+
+Key order matters too, because output is generated left to right. Whatever
+comes first is written before anything after it exists. Node 1.4 (Breaking a
+task into steps) uses this on purpose.
+
+## Common walls
+
+**Method A produced zero failures.** On 100 calls with a capable model, it
+can. Zero observed is not zero. Run it on the smallest model you have, or
+shorten the output token limit, and watch the difference between "did not
+fail" and "cannot fail".
+
+**The retry fixes nothing.** Look at what you sent. A retry with the identical
+request tends to produce the identical response. The error message is the new
+information.
+
+**Numbers come back as strings.** `"149.29"` is a schema failure, not a near
+miss. Do not coerce it quietly. Count it, then decide whether the schema or the
+prompt should change.
+
+**Everything validates and you feel finished.** Look at step 5.
+
+## Before you move on
+
+You have a schema, a validator and a retry with a recorded dead-letter file.
+Node 1.4 uses the same record to ask a harder question: when should the model
+think before it fills the fields in, and when should the task be two calls.

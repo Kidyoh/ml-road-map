@@ -216,6 +216,13 @@ Per-node comments, optional public reflections, capstone peer review flow for no
 
 **Done when:** two accounts can hold a threaded discussion on node 2.3.
 
+### M6.5 — Exams (added after the original plan)
+A timed, auto-graded exam at the end of each of phases 0–6, a comprehensive final in front of the capstone, and a certificate for passing the final and the capstone. Passing a phase exam is required to open the next phase.
+
+This is an addition to the plan, not a relaxation of it. Non-negotiable 4 holds: exam answers are computed numbers or exact short values, never multiple choice. Non-negotiable 2 holds: which nodes an exam pass opens is derived from `exam_attempts` on every read. Non-negotiable 1 holds: exams are MDX in `content/exams/` and have no content tables. Section 8's "self-verification inflation" risk is what this addresses before M8 exists — it is the first check in the product the learner does not mark themselves.
+
+**Done when:** a fresh account that passes every phase 0 node cannot open 1.1 until it passes the phase 0 exam (`pnpm check:exams`).
+
 ### M7 — Pilot
 Onboard 3 to 5 real learners. Weekly check-ins. Watch `struggle_events` rather than asking people how it is going.
 
@@ -229,6 +236,21 @@ Phase 4 onward will need a local CLI runner instead — Pyodide cannot carry PyT
 **Do not start M8 before M7 proves people actually reach these nodes.**
 
 ---
+
+### M6.6 — A second roadmap: AI Engineering (added after the original plan)
+
+The app became multi-roadmap. `lib/roadmaps.ts` is the registry; content,
+`nodes.roadmap`, graph derivation, exams and the map are all scoped by roadmap,
+and prerequisites may not cross between roadmaps. The ML roadmap keeps its ids,
+URLs and Phase 5 unchanged.
+
+AI Engineering is for software developers with no ML background and goes deeper
+than ML Phase 5: how models behave, prompting as engineering, evals, retrieval,
+tools and agents, model choice and fine-tuning, production, capstone. It was
+outlined as 40 planned nodes, approved, then written in full with seven phase
+exams, a final and its own certificate. The non-negotiables in section 2 apply
+to it unchanged; because model output is not reproducible, its checkpoints lean
+on generated fixtures (`scripts/gen-ai-datasets.ts`) whose true numbers are known.
 
 ## 8. Risks
 
